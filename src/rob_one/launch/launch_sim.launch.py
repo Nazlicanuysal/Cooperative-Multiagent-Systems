@@ -6,6 +6,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
                             RegisterEventHandler, TimerAction)
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -107,6 +108,21 @@ def generate_launch_description():
     declare_world = DeclareLaunchArgument(
         'world', default_value=os.path.join(pkg_share, 'worlds', 'deneme.world'))
 
+    rviz_config = LaunchConfiguration('rviz_config')
+    declare_rviz = DeclareLaunchArgument(
+        'rviz', default_value='true',
+        description='RViz2 başlatılsın mı (headless test için false)')
+    declare_rviz_config = DeclareLaunchArgument(
+        'rviz_config', default_value=os.path.join(pkg_share, 'rviz', 'nav2.rviz'))
+
+    # RViz2 sim saatiyle çalışmalı: aksi halde /tf damgaları (sim) ile duvar
+    # saati arasındaki fark yüzünden "extrapolation" uyarıları ve boş ekran oluşur.
+    rviz = Node(
+        package='rviz2', executable='rviz2', name='rviz2', output='screen',
+        arguments=['-d', rviz_config],
+        parameters=[{'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('rviz')))
+
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(gazebo_share, 'launch', 'gazebo.launch.py')),
         launch_arguments={'world': world, 'verbose': 'true', 'gui': 'false'}.items())
@@ -126,7 +142,8 @@ def generate_launch_description():
         parameters=[{'use_sim_time': True, 'autostart': True,
                      'node_names': ['map_server']}])
 
-    actions = [declare_world, gazebo, global_map_server, global_lifecycle_manager]
+    actions = [declare_world, declare_rviz, declare_rviz_config, gazebo,
+               global_map_server, global_lifecycle_manager, rviz]
 
     previous_spawn = None
     for robot in ROBOTS:

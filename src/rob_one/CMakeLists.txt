@@ -43,4 +43,10 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Çoklu robot Nav2 duman testi: ros2 run rob_one nav2_multi_smoke_test.py
+install(
+  PROGRAMS scripts/nav2_multi_smoke_test.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_package()
