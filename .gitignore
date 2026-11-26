@@ -7,3 +7,7 @@ log/
 build/
 install/
 log/
+
+.agents/
+.claude/
+skills-lock.json

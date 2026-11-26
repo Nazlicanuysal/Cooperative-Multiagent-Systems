@@ -2,14 +2,29 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 <gazebo>
     <plugin name="diff_drive" filename="libgazebo_ros_diff_drive.so">
+        <!-- İsim uzayı spawn_entity.py -robot_namespace ile verilir:
+             cmd_vel -> /amr_X/cmd_vel, odom -> /amr_X/odom, TF -> /tf (ortak) -->
+
         <!-- 100 Hz (varsayılan) yerine 50 Hz: iki robotta /tf yükünü yarıya indirir -->
         <update_rate>50</update_rate>
 
         <left_joint>$(arg prefix)left_wheel_joint</left_joint>
         <right_joint>$(arg prefix)right_wheel_joint</right_joint>
-        <!-- ... mevcut satırlarınız aynen kalır ... -->
+
+        <!-- EKSİKTİ: Verilmezse eklenti 0.34 m / 0.15 m varsayılanlarını kullanır.
+             Gerçek değerler robot_core.xacro'dan: 2 x wheel_offset_y, 2 x wheel_radius -->
+        <wheel_separation>${2*wheel_offset_y}</wheel_separation>
+        <wheel_diameter>${2*wheel_radius}</wheel_diameter>
+
+        <!-- ~72 kg robot için: varsayılan 5 N·m tork sınırda kalır -->
+        <max_wheel_torque>20</max_wheel_torque>
+        <max_wheel_acceleration>1.0</max_wheel_acceleration>
+
         <odometry_frame>$(arg prefix)odom</odometry_frame>
         <robot_base_frame>$(arg prefix)base_footprint</robot_base_frame>
+        <!-- 0 = ENCODER (teker dönüşünden, gerçek robota yakın, kayma birikir)
+             1 = WORLD   (Gazebo'nun kusursuz konumu; varsayılan) -->
+        <odometry_source>0</odometry_source>
         <publish_odom>true</publish_odom>
         <publish_odom_tf>true</publish_odom_tf>
         <publish_wheel_tf>true</publish_wheel_tf>
