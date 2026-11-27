@@ -1,0 +1,43 @@
+"""fleet_db birim testleri (geçici dosyada SQLite)."""
+
+from fleet_manager.fleet_db import FleetDatabase
+
+
+def _db(tmp_path):
+    return FleetDatabase(str(tmp_path / 'sub' / 'fleet.db'))
+
+
+def test_creates_directory_and_adds_task(tmp_path):
+    db = _db(tmp_path)
+    tid = db.add_task((1.0, 2.0, 0.0), (3.0, 4.0, 1.57), priority=2, description='P1->A',
+                      stamp=10.0)
+    t = db.get_task(tid)
+    assert t['status'] == 'SUBMITTED' and t['priority'] == 2
+    assert (t['pickup_x'], t['dropoff_yaw']) == (1.0, 1.57)
+    assert [r['task_id'] for r in db.open_tasks()] == [tid]
+
+
+def test_lifecycle_and_final_state_is_sticky(tmp_path):
+    db = _db(tmp_path)
+    tid = db.add_task((0, 0, 0), (1, 1, 0))
+    assert db.update_status(tid, 'WORKING', 'amr_1', stamp=5.0)
+    assert db.open_tasks() == []
+    assert db.record_result(tid, 'amr_1', 'COMPLETED', 'ok', 7.5, 30.0, stamp=35.0)
+    assert not db.update_status(tid, 'FAILED', 'amr_2')
+    t = db.get_task(tid)
+    assert (t['status'], t['agent_id'], t['distance_m'], t['duration_s']) == \
+        ('COMPLETED', 'amr_1', 7.5, 30.0)
+    assert [e[1] for e in db.events(tid)] == ['SUBMITTED', 'WORKING', 'COMPLETED']
+
+
+def test_open_tasks_ordered_by_priority(tmp_path):
+    db = _db(tmp_path)
+    low = db.add_task((0, 0, 0), (1, 1, 0), priority=0)
+    high = db.add_task((0, 0, 0), (1, 1, 0), priority=5)
+    assert [r['task_id'] for r in db.open_tasks()] == [high, low]
+
+
+def test_unknown_task_is_rejected(tmp_path):
+    db = _db(tmp_path)
+    assert not db.update_status('nope', 'WORKING')
+    assert not db.record_result('nope', 'amr_1', 'COMPLETED', '', 0, 0)

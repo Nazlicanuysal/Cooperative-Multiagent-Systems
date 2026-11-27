@@ -11,3 +11,8 @@ log/
 .agents/
 .claude/
 skills-lock.json
+
+# Python / SQLite çıktıları
+__pycache__/
+*.pyc
+*.db

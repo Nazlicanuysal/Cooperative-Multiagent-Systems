@@ -1,0 +1,48 @@
+# fleet_manager parametreleri. Tüm düğümler sim saatiyle çalışır.
+/**:
+  ros__parameters:
+    use_sim_time: True
+
+/dispatcher:
+  ros__parameters:
+    # db_path BURADA YOK: fleet.launch.py 'db_path' argümanıyla verilir
+    # (varsayılan ~/.ros/amr_fleet.db). Düğüme özel YAML anahtarı, launch'ın '/**'
+    # altında yazdığı değeri ezeceğinden argüman etkisiz kalırdı.
+    map_frame: "map"
+    reannounce_period: 5.0             # [s] açık görevlerin yeniden ilanı
+    db_poll_period: 2.0                # [s] DB'ye dışarıdan eklenen görevleri arama
+    agent_log_period: 5.0              # [s] agent_log örnekleme aralığı
+
+# --- robot başına düğümler (/amr_X/...) ---
+/**/agent_card_publisher:
+  ros__parameters:
+    map_frame: "map"
+    publish_rate: 2.0                  # [Hz]
+    initial_battery: 1.0               # B_i(0), [0, 1]
+    drain_per_meter: 0.01              # sanal batarya tüketimi / m
+    drain_per_second: 0.0002           # sanal batarya tüketimi / s
+    pose_timeout: 2.0                  # [s] TF ve amcl_pose yoksa ERROR
+
+/**/cbaa_agent:
+  ros__parameters:
+    # c_ij = w1 * exp(-alpha * d_ij) + w2 * B_i
+    w1: 0.7
+    w2: 0.3
+    alpha: 0.2                         # [1/m]
+    critical_battery: 0.15             # B_i <= bu değer -> teklif yok
+    round_period: 0.5                  # [s] CBAA turu
+    card_timeout: 3.0                  # [s] komşu (N_i) tazelik süresi
+    min_stable_rounds: 3               # uzlaşma için en az; fiili = max(bu, 2*|N_i U {i}|)
+    replan_distance: 0.5               # [m] bu kadar hareket edince d_ij yeniden hesaplanır
+    path_timeout: 5.0                  # [s] compute_path_to_pose zaman aşımı
+    pickup_dwell: 2.0                  # [s] alış noktasında yükleme beklemesi
+    planner_id: ""                     # boş = planner_server varsayılanı (GridBased/NavFn A*)
+
+# Robotlara özgü başlangıç bataryaları (CBAA'da batarya teriminin etkisini görmek için farklı)
+/amr_1/agent_card_publisher:
+  ros__parameters:
+    initial_battery: 0.9
+
+/amr_2/agent_card_publisher:
+  ros__parameters:
+    initial_battery: 0.6
