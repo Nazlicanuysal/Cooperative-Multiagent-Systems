@@ -37,6 +37,57 @@
     path_timeout: 5.0                  # [s] compute_path_to_pose zaman aşımı
     pickup_dwell: 2.0                  # [s] alış noktasında yükleme beklemesi
     planner_id: ""                     # boş = planner_server varsayılanı (GridBased/NavFn A*)
+    # Kilitlenme komutları (HOLD/RELEASE/YIELD/REPLAN)
+    # YIELD = kenara çekilme: adaylar sağ, sonra sol; yanal yield_side_m, -0.2, -0.4 m.
+    # Aday footprint'i global costmap'te (get_costmap) boş ve kazananın gövde merkezine
+    # >= yield_min_other_distance olmalı. Uygun aday yoksa düz geri çekilme.
+    yield_side_m: 0.9                  # [m] (0 = yan manevra kapalı)
+    yield_forward_m: 0.3               # [m] diff-drive yana kayamaz: hafif ileri
+    yield_yaw_offset: 0.5              # [rad] hedefte kenara dönük yönelim
+    yield_min_other_distance: 1.2      # [m] kenar pozu kazanana bu kadar yaklaşamaz
+    yield_backup_m: 0.5                # [m] düz geri çekilme (0 = yok)
+    yield_backup_speed: 0.1            # [m/s] (velocity_smoother min_velocity -0.10 ile uyumlu)
+    yield_timeout: 30.0                # [s] RELEASE gelmezse YIELD'den otomatik çıkış
+    max_leg_retries: 3                 # başarısız bacak (pickup/dropoff) yeniden deneme sayısı
+    leg_retry_delay: 3.0               # [s] denemeler arası bekleme
+
+# DRPA: I_trap kilitlenme dedektörü + itici sanal engeller (/amr_X/virtual_obstacles)
+/**/drpa:
+  ros__parameters:
+    map_frame: "map"
+    rate: 5.0                          # [Hz] (RPi 4 için hafif: ~1-2 bin nokta/döngü)
+    card_timeout: 3.0                  # [s]
+    # I_trap: kayan pencerede stall / livelock
+    window_sec: 6.0                    # [s]
+    min_progress_m: 0.15               # [m] net yer değiştirme altı -> stall
+    livelock_min_path_m: 0.8           # [m] pencerede alınan yol bu kadar...
+    livelock_ratio: 0.3                # ...ve net <= oran * yol -> livelock
+    rearm_sec: 6.0                     # [s] tetikten sonra sessiz süre
+    goal_exempt_radius: 0.5            # [m] hedefe bu kadar yakınken (son hizalama) tetik yok
+    # Çatışma / öncelik (gövde merkezleri arası; footprint x in [-0.12, 0.68])
+    body_center_offset: 0.28           # [m] base_footprint -> gövde merkezi
+    conflict_distance: 1.8             # [m] d_12 altı -> öncelik kararı
+    clear_distance: 2.2                # [m] d_12 üstü -> otomatik RELEASE
+    auto_yield: True
+    winner_grace_sec: 3.0              # [s] kazanan, kaybeden kenara çekilirken HOLD'da bekler
+    idle_yield_sec: 5.0                # [s] boştaki robot, görevli komşu bu kadar yakın kalırsa çekilir
+    idle_yield_cooldown_sec: 30.0      # [s] boştaki robotun tekrar çekilmesi için bekleme
+    # İtici potansiyel / sanal engel
+    base_repulsive_radius: 0.55        # [m] normal seyir
+    trap_repulsive_radius: 0.85        # [m] I_trap = 1 iken
+    pose_uncertainty_margin: 0.2       # [m] iki yarıçapa da eklenir: komşu pozu AMCL tahmini
+                                       # (~0.2-0.3 m hata); gövde yarı köşegeni 0.52 m olduğundan
+                                       # 0.55 m disk tek başına köşeleri kapsamayabilir
+    neighbor_radius: 2.5               # [m] I_trap'te bu mesafedeki komşu -> disk genişlet
+    virtual_obstacle_ttl: 12.0         # [s] tuzak engelinin ömrü
+    trap_obstacle_ahead: 1.3           # [m] tuzak engelinin robot önündeki mesafesi
+    trap_obstacle_radius: 0.35         # [m]
+    point_spacing: 0.05                # [m] = costmap çözünürlüğü
+    own_footprint_margin: 0.05         # [m] kendi footprint'i (+pay) içindeki noktalar atılır;
+                                       # küçük tutulur ki yakın komşunun diski kaybolmasın
+    obstacle_z: 0.2                    # [m] bulut noktalarının yüksekliği
+    clear_hold_sec: 6.0                # [s] bırakılan disk hücreleri bu süre boyunca
+                                       # /amr_X/virtual_clearing ile temizlenir (hayalet iz yok)
 
 # Robotlara özgü başlangıç bataryaları (CBAA'da batarya teriminin etkisini görmek için farklı)
 /amr_1/agent_card_publisher:

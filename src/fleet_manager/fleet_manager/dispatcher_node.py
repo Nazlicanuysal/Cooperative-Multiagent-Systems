@@ -6,24 +6,27 @@ Merkez görevi ATAMAZ; yalnızca ilan eder. Atamayı ajanlar CBAA ile yapar.
   /fleet/submit_task          (amr_msgs/srv/SubmitTask)      -> DB'ye ekle + ilan et
   /fleet/report_task_result   (amr_msgs/srv/ReportTaskResult) -> sonucu DB'ye yaz
   /fleet/set_estop            (std_srvs/srv/SetBool)          -> Global E-Stop
+  /fleet/deadlock_override    (amr_msgs/srv/DeadlockOverride) -> /amr_X/deadlock_command
   /fleet/task_announcements   (RELIABLE)                      <- açık görevler
   /fleet/estop                (RELIABLE + TRANSIENT_LOCAL)
-  /fleet/task_status, /fleet/agent_cards                      -> DB log
+  /fleet/task_status, /fleet/agent_cards, /fleet/deadlock_events -> DB log
 
 DB'ye doğrudan (ör. sqlite3 ile) SUBMITTED eklenen görevler de db_poll_period
 aralıkla bulunup ilan edilir. Açık görevler reannounce_period aralıkla yeniden
 ilan edilir (geç katılan ajanlar kaçırmasın).
 """
 
-from amr_msgs.msg import AgentCard, FleetEStop, TaskAnnouncement, TaskStatus
-from amr_msgs.srv import ReportTaskResult, SubmitTask
+from amr_msgs.msg import AgentCard, DeadlockEvent, FleetEStop, TaskAnnouncement, TaskStatus
+from amr_msgs.srv import DeadlockOverride, ReportTaskResult, SubmitTask
 import rclpy
 from rclpy.node import Node
 from std_srvs.srv import SetBool
 
-from fleet_manager.fleet_common import (QOS_ESTOP, QOS_RELIABLE, quat_from_yaw,
-                                        SRV_REPORT_RESULT, SRV_SET_ESTOP, SRV_SUBMIT_TASK,
-                                        TOPIC_AGENT_CARDS, TOPIC_ESTOP,
+from fleet_manager.fleet_common import (ACTION_NAMES, QOS_ESTOP, QOS_RELIABLE,
+                                        quat_from_yaw, SRV_DEADLOCK_COMMAND,
+                                        SRV_DEADLOCK_OVERRIDE, SRV_REPORT_RESULT,
+                                        SRV_SET_ESTOP, SRV_SUBMIT_TASK, TOPIC_AGENT_CARDS,
+                                        TOPIC_DEADLOCK_EVENTS, TOPIC_ESTOP,
                                         TOPIC_TASK_ANNOUNCEMENTS, TOPIC_TASK_STATUS,
                                         yaw_from_quat)
 from fleet_manager.fleet_db import FleetDatabase, TASK_STATUS_NAMES
@@ -52,6 +55,10 @@ class Dispatcher(Node):
         self.create_service(SubmitTask, SRV_SUBMIT_TASK, self._on_submit)
         self.create_service(ReportTaskResult, SRV_REPORT_RESULT, self._on_report)
         self.create_service(SetBool, SRV_SET_ESTOP, self._on_set_estop)
+        self.create_service(DeadlockOverride, SRV_DEADLOCK_OVERRIDE, self._on_override)
+        self.create_subscription(DeadlockEvent, TOPIC_DEADLOCK_EVENTS, self._on_deadlock_event,
+                                 QOS_RELIABLE)
+        self.command_clients = {}
         self.create_timer(poll, self._poll_db)
         self.create_timer(reannounce, self._reannounce)
         self._publish_estop(False, 'başlangıç')
@@ -141,6 +148,59 @@ class Dispatcher(Node):
         else:
             self.get_logger().info(res.message)
         return res
+
+    # ------------------------------------------------- hibrit müdahale
+    def _command_client(self, agent_id):
+        if agent_id not in self.command_clients:
+            self.command_clients[agent_id] = self.create_client(
+                DeadlockOverride, f'/{agent_id}/{SRV_DEADLOCK_COMMAND}')
+        return self.command_clients[agent_id]
+
+    def _on_override(self, req, res):
+        """
+        Forward a central deadlock rule to every listed agent.
+
+        Yanıt beklenmeden döner (tek iş parçacıklı yürütücüde bloklamamak için);
+        ajanların sonucu /fleet/deadlock_events (COMMAND) ile SQLite'a düşer.
+        """
+        action = ACTION_NAMES.get(req.action)
+        if action is None or not req.agent_ids:
+            res.success, res.message = False, 'geçersiz komut veya boş agent_ids'
+            return res
+        sent, missing = [], []
+        for agent in req.agent_ids:
+            client = self._command_client(agent)
+            if not client.service_is_ready():
+                missing.append(agent)
+                continue
+            fwd = DeadlockOverride.Request()
+            fwd.agent_ids = [agent]
+            fwd.action = req.action
+            fwd.priority_agent = req.priority_agent
+            fwd.reason = f'override: {req.reason}'
+            client.call_async(fwd).add_done_callback(
+                lambda f, a=agent: self.get_logger().info(
+                    f'override {action} -> {a}: '
+                    f'{f.result().message if f.result() else "yanıt yok"}'))
+            sent.append(agent)
+            self.db.log_deadlock(agent, 'OVERRIDE', action, req.reason or 'operator',
+                                 req.priority_agent, source='dispatcher', stamp=self._now())
+        res.success = not missing
+        res.message = f'{action} iletildi: {sent}'
+        if missing:
+            res.message += f', ulaşılamadı: {missing}'
+        if missing:
+            self.get_logger().error(f'DeadlockOverride: {res.message}')
+        else:
+            self.get_logger().warn(f'DeadlockOverride: {res.message}')
+        return res
+
+    def _on_deadlock_event(self, msg):
+        if msg.event == DeadlockEvent.OVERRIDE:
+            return   # dispatcher zaten yazdı
+        self.db.log_deadlock(msg.agent_id, msg.event, msg.action, msg.reason,
+                             msg.other_agent_id, msg.pose.x, msg.pose.y, msg.distance,
+                             source=msg.agent_id, stamp=self._now())
 
     # ------------------------------------------------------------- loglama
     def _on_status(self, msg):

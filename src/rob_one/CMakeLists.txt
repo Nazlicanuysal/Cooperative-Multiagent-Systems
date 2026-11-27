@@ -45,7 +45,7 @@ install(
 
 # Çoklu robot Nav2 duman testi: ros2 run rob_one nav2_multi_smoke_test.py
 install(
-  PROGRAMS scripts/nav2_multi_smoke_test.py
+  PROGRAMS scripts/nav2_multi_smoke_test.py scripts/world_to_map.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

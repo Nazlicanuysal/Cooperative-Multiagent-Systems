@@ -41,3 +41,14 @@ def test_unknown_task_is_rejected(tmp_path):
     db = _db(tmp_path)
     assert not db.update_status('nope', 'WORKING')
     assert not db.record_result('nope', 'amr_1', 'COMPLETED', '', 0, 0)
+
+
+def test_deadlock_events_accept_names_and_constants(tmp_path):
+    db = _db(tmp_path)
+    db.log_deadlock('amr_2', 1, 2, 'priority', 'amr_1', 3.0, 0.0, 1.7, 'drpa', 12.0)
+    db.log_deadlock('amr_1', 'OVERRIDE', 'HOLD', 'operator', source='dispatcher')
+    ev = db.deadlock_events()
+    assert [(e['event'], e['action']) for e in ev] == [('CONFLICT', 'YIELD'),
+                                                       ('OVERRIDE', 'HOLD')]
+    assert ev[0]['other_agent_id'] == 'amr_1' and ev[0]['distance'] == 1.7
+    assert [e['agent_id'] for e in db.deadlock_events('amr_1')] == ['amr_1']

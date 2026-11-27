@@ -133,6 +133,7 @@ class FleetE2ETest(Node):
                     if s in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELED)}
             return all(t in done for t in task_ids)
 
+        self._spin_until(lambda: self.get_clock().now().nanoseconds > 0, 10.0)  # /clock
         t0 = self.get_clock().now()
         while not all_final():
             rclpy.spin_once(self, timeout_sec=0.1)

@@ -1,5 +1,5 @@
 """
-Filo katmanı: merkezi Dispatcher + robot başına Agent Card yayıncısı ve CBAA ajanı.
+Filo katmanı: merkezi Dispatcher + robot başına Agent Card yayıncısı, CBAA ajanı ve DRPA.
 
 Önce simülasyon:   ros2 launch rob_one launch_sim.launch.py
 Sonra filo:        ros2 launch fleet_manager fleet.launch.py
@@ -27,6 +27,9 @@ def _robot_nodes(context, *args, **kwargs):
                           name='agent_card_publisher', **common))
         nodes.append(Node(package='fleet_manager', executable='cbaa_agent',
                           name='cbaa_agent', **common))
+        if LaunchConfiguration('drpa').perform(context).lower() in ('true', '1'):
+            nodes.append(Node(package='fleet_manager', executable='drpa', name='drpa',
+                              **common))
     return nodes
 
 
@@ -40,6 +43,8 @@ def generate_launch_description():
                                   'db_path': LaunchConfiguration('db_path')}])
     return LaunchDescription([
         DeclareLaunchArgument('robots', default_value='amr_1,amr_2'),
+        DeclareLaunchArgument('drpa', default_value='true',
+                              description='DRPA kilitlenme dedektörü + sanal engeller'),
         DeclareLaunchArgument(
             'params_file', default_value=os.path.join(pkg, 'config', 'fleet_params.yaml')),
         DeclareLaunchArgument('db_path', default_value='~/.ros/amr_fleet.db',

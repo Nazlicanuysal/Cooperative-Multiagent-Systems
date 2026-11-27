@@ -81,6 +81,25 @@ def make_robot_params(src_yaml, robot):
         'global_costmap.global_costmap.ros__parameters.global_frame': 'map',
         'global_costmap.global_costmap.ros__parameters.robot_base_frame': p + 'base_footprint',
         'global_costmap.global_costmap.ros__parameters.obstacle_layer.scan.topic': f'/{ns}/scan',
+        # --- DRPA sanal engelleri (fleet_manager/drpa) ---
+        'local_costmap.local_costmap.ros__parameters.obstacle_layer.virtual_obstacles.topic':
+            f'/{ns}/virtual_obstacles',
+        'local_costmap.local_costmap.ros__parameters.obstacle_layer.virtual_obstacles'
+        '.sensor_frame': p + 'base_footprint',
+        'local_costmap.local_costmap.ros__parameters.obstacle_layer.scan_clearing.topic':
+            f'/{ns}/scan',
+        'global_costmap.global_costmap.ros__parameters.obstacle_layer.virtual_obstacles.topic':
+            f'/{ns}/virtual_obstacles',
+        'global_costmap.global_costmap.ros__parameters.obstacle_layer.virtual_obstacles'
+        '.sensor_frame': p + 'base_footprint',
+        'local_costmap.local_costmap.ros__parameters.obstacle_layer.virtual_clearing.topic':
+            f'/{ns}/virtual_clearing',
+        'local_costmap.local_costmap.ros__parameters.obstacle_layer.virtual_clearing'
+        '.sensor_frame': p + 'base_footprint',
+        'global_costmap.global_costmap.ros__parameters.obstacle_layer.virtual_clearing.topic':
+            f'/{ns}/virtual_clearing',
+        'global_costmap.global_costmap.ros__parameters.obstacle_layer.virtual_clearing'
+        '.sensor_frame': p + 'base_footprint',
         # --- Smoother server ---
         'smoother_server.ros__parameters.robot_base_frame': p + 'base_footprint',
         # --- Behavior server (odom çerçevesinde) ---
@@ -102,7 +121,13 @@ def generate_launch_description():
 
     nav2_params_file = os.path.join(pkg_share, 'config', 'nav2_params.yaml')
     twist_mux_params = os.path.join(pkg_share, 'config', 'twist_mux.yaml')
-    map_file = os.path.join(pkg_share, 'maps', 'map_saved.yaml')
+    map_file = LaunchConfiguration('map')
+    declare_map = DeclareLaunchArgument(
+        # Varsayılan: deneme.world collision geometrisinden üretilen ground-truth harita
+        # (scripts/world_to_map.py). maps/map_saved.yaml'da dolu hücre yoktur; AMCL
+        # onunla konum düzeltemez (uzun koşularda metrelerce sapma).
+        'map', default_value=os.path.join(pkg_share, 'maps', 'deneme_world.yaml'),
+        description='Nav2 harita YAML dosyası (map_server + AMCL)')
 
     world = LaunchConfiguration('world')
     declare_world = DeclareLaunchArgument(
@@ -142,7 +167,7 @@ def generate_launch_description():
         parameters=[{'use_sim_time': True, 'autostart': True,
                      'node_names': ['map_server']}])
 
-    actions = [declare_world, declare_rviz, declare_rviz_config, gazebo,
+    actions = [declare_world, declare_map, declare_rviz, declare_rviz_config, gazebo,
                global_map_server, global_lifecycle_manager, rviz]
 
     previous_spawn = None

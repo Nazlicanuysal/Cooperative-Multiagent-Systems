@@ -14,6 +14,12 @@ TOPIC_ESTOP = '/fleet/estop'
 SRV_SUBMIT_TASK = '/fleet/submit_task'
 SRV_REPORT_RESULT = '/fleet/report_task_result'
 SRV_SET_ESTOP = '/fleet/set_estop'
+SRV_DEADLOCK_OVERRIDE = '/fleet/deadlock_override'
+TOPIC_DEADLOCK_EVENTS = '/fleet/deadlock_events'
+# Robot içi (göreli): CBAA ajanının kilitlenme komut servisi ve DRPA bulutu
+SRV_DEADLOCK_COMMAND = 'deadlock_command'
+TOPIC_VIRTUAL_OBSTACLES = 'virtual_obstacles'
+TOPIC_VIRTUAL_CLEARING = 'virtual_clearing'
 # Robot içi (göreli -> /amr_X/agent_status): CBAA ajanının durumu -> Agent Card
 TOPIC_AGENT_STATUS = 'agent_status'
 
@@ -43,5 +49,12 @@ def stamp_to_sec(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def agent_status_json(state, task_id=''):
-    return json.dumps({'state': int(state), 'task_id': task_id})
+# amr_msgs/srv/DeadlockOverride sabitleri -> isim
+ACTION_NAMES = {0: 'HOLD', 1: 'RELEASE', 2: 'YIELD', 3: 'REPLAN'}
+
+
+def agent_status_json(state, task_id='', mode='idle', priority=0, goal=None):
+    """CBAA ajanı -> Agent Card yayıncısı arası robot içi durum."""
+    return json.dumps({'state': int(state), 'task_id': task_id, 'mode': mode,
+                       'priority': int(priority),
+                       'goal': list(goal) if goal is not None else None})

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Çoklu robot Nav2 + MPPI duman (smoke) testi.
+"""
+Çoklu robot Nav2 + MPPI duman (smoke) testi.
 
 launch_sim.launch.py çalışırken iki robotun Nav2 yığınlarının AYNI ANDA
 çalıştığını doğrular:

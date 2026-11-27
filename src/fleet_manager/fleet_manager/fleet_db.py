@@ -5,6 +5,7 @@ Tablolar:
   tasks        : görev emirleri ve son durumları (A2A yaşam döngüsü)
   task_events  : her durum değişikliğinin zaman damgalı kaydı
   agent_log    : ajanların periyodik konum / batarya / durum örnekleri
+  deadlock_events : I_trap, çatışma ve merkezi DeadlockOverride olayları
 """
 
 import os
@@ -54,7 +55,23 @@ CREATE TABLE IF NOT EXISTS agent_log (
     task_id   TEXT NOT NULL DEFAULT '',
     stamp     REAL
 );
+CREATE TABLE IF NOT EXISTS deadlock_events (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id       TEXT NOT NULL DEFAULT '',
+    other_agent_id TEXT NOT NULL DEFAULT '',
+    event          TEXT NOT NULL,
+    action         TEXT NOT NULL DEFAULT '',
+    reason         TEXT NOT NULL DEFAULT '',
+    x              REAL,
+    y              REAL,
+    distance       REAL,
+    source         TEXT NOT NULL DEFAULT '',
+    stamp          REAL
+);
 """
+
+DEADLOCK_EVENT_NAMES = {0: 'TRAP', 1: 'CONFLICT', 2: 'CLEAR', 3: 'OVERRIDE', 4: 'COMMAND'}
+DEADLOCK_ACTION_NAMES = {0: 'HOLD', 1: 'RELEASE', 2: 'YIELD', 3: 'REPLAN', 255: ''}
 
 TASK_COLUMNS = ('task_id', 'pickup_x', 'pickup_y', 'pickup_yaw', 'dropoff_x', 'dropoff_y',
                 'dropoff_yaw', 'priority', 'description', 'status', 'agent_id', 'announced',
@@ -167,3 +184,27 @@ class FleetDatabase:
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             (agent_id, x, y, theta, battery, state, task_id, stamp))
         self.conn.commit()
+
+    # ------------------------------------------------------------ kilitlenme
+    def log_deadlock(self, agent_id, event, action='', reason='', other_agent_id='',
+                     x=None, y=None, distance=None, source='', stamp=None):
+        """event/action: isim ('TRAP', 'HOLD') ya da amr_msgs sabiti (int)."""
+        if isinstance(event, int):
+            event = DEADLOCK_EVENT_NAMES.get(event, str(event))
+        if isinstance(action, int):
+            action = DEADLOCK_ACTION_NAMES.get(action, str(action))
+        self.conn.execute(
+            'INSERT INTO deadlock_events (agent_id, other_agent_id, event, action, reason, '
+            'x, y, distance, source, stamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (agent_id, other_agent_id, event, action, reason, x, y, distance, source, stamp))
+        self.conn.commit()
+
+    def deadlock_events(self, agent_id=None):
+        cols = ('agent_id', 'other_agent_id', 'event', 'action', 'reason', 'x', 'y',
+                'distance', 'source', 'stamp')
+        q = f'SELECT {", ".join(cols)} FROM deadlock_events'
+        args = ()
+        if agent_id:
+            q += ' WHERE agent_id = ?'
+            args = (agent_id,)
+        return [dict(zip(cols, r)) for r in self.conn.execute(q + ' ORDER BY id', args)]

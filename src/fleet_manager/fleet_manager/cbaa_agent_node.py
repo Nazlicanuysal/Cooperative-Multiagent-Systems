@@ -14,16 +14,32 @@ Her round_period'da (sim zamanı):
      WORKING -> pickup -> (bekleme) -> dropoff -> COMPLETED / FAILED
      ve sonucu /fleet/report_task_result ile SQL'e yazdırır.
 
-Global E-Stop sırasında aktif Nav2 hedefi iptal edilir, serbest bırakılınca
-aynı bacak yeniden gönderilir.
+Bekletme (pause) nedenleri: Global E-Stop, HOLD, YIELD. Herhangi biri aktifken
+Nav2 hedefi iptal edilir; tümü kalkınca mevcut bacak kaldığı yerden yeniden
+gönderilir (görev kaybedilmez).
+
+Kilitlenme komutları (/amr_X/deadlock_command, amr_msgs/srv/DeadlockOverride;
+DRPA düğümü ve Dispatcher'ın /fleet/deadlock_override servisi kullanır):
+  HOLD    : hedefi iptal et, görevi tutarak bekle
+  RELEASE : HOLD/YIELD'i kaldır, bacağı yeniden gönder
+  YIELD   : hedefi iptal et ve kenara çekil: önce sağa, olmazsa sola
+            (yield_side_m yanal, yield_forward_m ileri, yield_yaw_offset dönük);
+            aday footprint'i global costmap'te (get_costmap) boş ve kazanana
+            >= yield_min_other_distance olmalı; yoksa yield_backup_m geri çekil;
+            RELEASE'e veya yield_timeout'a kadar bekle
+            (priority_agent kendisiyse yok sayılır)
+  REPLAN  : bacağı taze costmap ile yeniden başlat
 """
 
 import math
 
 from action_msgs.msg import GoalStatus
-from amr_msgs.msg import AgentCard, CbaaBid, FleetEStop, TaskAnnouncement, TaskStatus
-from amr_msgs.srv import ReportTaskResult
-from nav2_msgs.action import ComputePathToPose, NavigateToPose
+from amr_msgs.msg import (AgentCard, CbaaBid, DeadlockEvent, FleetEStop, TaskAnnouncement,
+                          TaskStatus)
+from amr_msgs.srv import DeadlockOverride, ReportTaskResult
+from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import BackUp, ComputePathToPose, NavigateToPose
+from nav2_msgs.srv import GetCostmap
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -31,9 +47,12 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from fleet_manager.cbaa_core import BID_EPS, CbaaState, path_length
-from fleet_manager.fleet_common import (agent_status_json, QOS_ESTOP, QOS_LATCHED,
-                                        QOS_RELIABLE, SRV_REPORT_RESULT, TOPIC_AGENT_CARDS,
-                                        TOPIC_AGENT_STATUS, TOPIC_CBAA_BIDS, TOPIC_ESTOP,
+from fleet_manager.drpa_core import choose_yield_pose
+from fleet_manager.fleet_common import (ACTION_NAMES, agent_status_json, QOS_ESTOP,
+                                        QOS_LATCHED, QOS_RELIABLE, SRV_DEADLOCK_COMMAND,
+                                        SRV_REPORT_RESULT, TOPIC_AGENT_CARDS,
+                                        TOPIC_AGENT_STATUS, TOPIC_CBAA_BIDS,
+                                        TOPIC_DEADLOCK_EVENTS, TOPIC_ESTOP,
                                         TOPIC_TASK_ANNOUNCEMENTS, TOPIC_TASK_STATUS)
 
 CLOSED_STATUSES = (TaskStatus.WORKING, TaskStatus.COMPLETED, TaskStatus.FAILED,
@@ -60,6 +79,15 @@ class CbaaAgent(Node):
         self.path_timeout = float(p('path_timeout', 5.0).value)
         self.pickup_dwell = float(p('pickup_dwell', 2.0).value)
         self.planner_id = p('planner_id', '').value
+        self.yield_backup_m = float(p('yield_backup_m', 0.3).value)
+        self.yield_backup_speed = float(p('yield_backup_speed', 0.1).value)
+        self.yield_timeout = float(p('yield_timeout', 30.0).value)
+        self.yield_side_m = float(p('yield_side_m', 0.9).value)
+        self.yield_forward_m = float(p('yield_forward_m', 0.3).value)
+        self.yield_yaw_offset = float(p('yield_yaw_offset', 0.5).value)
+        self.yield_min_other_distance = float(p('yield_min_other_distance', 1.2).value)
+        self.max_leg_retries = int(p('max_leg_retries', 3).value)
+        self.leg_retry_delay = float(p('leg_retry_delay', 3.0).value)
 
         self.cbaa = CbaaState(self.agent_id)
         self.announcements = {}     # task_id -> TaskAnnouncement
@@ -68,14 +96,18 @@ class CbaaAgent(Node):
         self.bids = {}              # agent_id -> (CbaaBid, alındığı zaman)
         self.iteration = 0
         self.stable_rounds = 0
-        self.estop = False
+        self.pauses = set()         # {'estop', 'hold', 'yield'}
 
         self.path_inflight = None   # (task_id, başlangıç zamanı, future/handle)
         self.d_pose = None          # d_ij'lerin hesaplandığı konum
 
         self.task = None            # yürütülen görev bilgileri (dict)
         self.nav_handle = None
+        self.nav_seq = 0            # her gönderimde artar; eski sonuçlar yok sayılır
         self.dwell_timer = None
+        self.yield_timer = None
+        self.backup_handle = None
+        self.retry_timer = None
 
         self.pub_bids = self.create_publisher(CbaaBid, TOPIC_CBAA_BIDS, QOS_RELIABLE)
         self.pub_status = self.create_publisher(TaskStatus, TOPIC_TASK_STATUS, QOS_RELIABLE)
@@ -89,9 +121,14 @@ class CbaaAgent(Node):
         self.create_subscription(FleetEStop, TOPIC_ESTOP, self._on_estop, QOS_ESTOP)
         self.path_client = ActionClient(self, ComputePathToPose, 'compute_path_to_pose')
         self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
+        self.backup_client = ActionClient(self, BackUp, 'backup')
+        self.costmap_client = self.create_client(GetCostmap, 'global_costmap/get_costmap')
         self.report_client = self.create_client(ReportTaskResult, SRV_REPORT_RESULT)
+        self.pub_events = self.create_publisher(DeadlockEvent, TOPIC_DEADLOCK_EVENTS,
+                                                QOS_RELIABLE)
+        self.create_service(DeadlockOverride, SRV_DEADLOCK_COMMAND, self._on_command)
 
-        self._set_agent_status(AgentCard.STATE_IDLE)
+        self._publish_agent_status()
         self.create_timer(self.round_period, self._round)
         self.create_timer(0.5, self._track_distance)   # görev sırasında kat edilen yol
         self.get_logger().info(
@@ -123,19 +160,14 @@ class CbaaAgent(Node):
         self.cards[msg.agent_id] = (msg, self._now())
 
     def _on_estop(self, msg):
-        if msg.engaged == self.estop:
+        if msg.engaged == ('estop' in self.pauses):
             return
-        self.estop = msg.engaged
-        if self.task is None:
-            return
-        if self.estop:
+        if msg.engaged:
             self.get_logger().warn(f'{self.agent_id}: E-STOP -> navigasyon iptal')
-            if self.nav_handle is not None:
-                self.nav_handle.cancel_goal_async()
+            self._pause('estop')
         else:
-            self.get_logger().info(f'{self.agent_id}: E-Stop serbest -> bacak yeniden')
-            if self.task['leg'] in ('pickup', 'dropoff'):
-                self._send_leg()
+            self.get_logger().info(f'{self.agent_id}: E-Stop serbest')
+            self._resume('estop')
 
     # ================================================================ yardımcı
     def _fresh(self, stamp_time, timeout):
@@ -152,7 +184,7 @@ class CbaaAgent(Node):
 
     def _can_bid(self):
         card = self._own_card()
-        return (self.task is None and not self.estop and card is not None
+        return (self.task is None and 'estop' not in self.pauses and card is not None
                 and self._card_can_bid(card))
 
     def _neighbors(self):
@@ -166,8 +198,26 @@ class CbaaAgent(Node):
             el.add(self.agent_id)
         return el
 
-    def _set_agent_status(self, state, task_id=''):
-        self.pub_agent_status.publish(String(data=agent_status_json(state, task_id)))
+    def mode(self):
+        """Return the agent mode: idle/navigating/dwell/hold/yield/estop (DRPA girdisi)."""
+        if self.task is None:
+            return 'estop' if 'estop' in self.pauses else 'idle'
+        for reason in ('estop', 'hold', 'yield'):
+            if reason in self.pauses:
+                return reason
+        return 'dwell' if self.task['leg'] == 'dwell' else 'navigating'
+
+    def _publish_agent_status(self):
+        if self.task is None:
+            state, task_id, priority, goal = AgentCard.STATE_IDLE, '', 0, None
+        else:
+            state, task_id = AgentCard.STATE_BUSY, self.task['id']
+            priority = int(self.task['ann'].priority)
+            leg = 'pickup' if self.task['leg'] in ('pickup', 'dwell') else 'dropoff'
+            pos = getattr(self.task['ann'], leg).pose.position
+            goal = (pos.x, pos.y)
+        self.pub_agent_status.publish(String(data=agent_status_json(
+            state, task_id, self.mode(), priority, goal)))
 
     # ======================================================== d_ij (Nav2 rota)
     def _distances_ready(self):
@@ -329,11 +379,10 @@ class CbaaAgent(Node):
         card = self._own_card()
         self.task = {'id': task_id, 'ann': ann, 'leg': 'pickup', 'start': self._now(),
                      'last_pose': (card.pose.x, card.pose.y) if card else None,
-                     'distance': 0.0}
+                     'distance': 0.0, 'retries': 0}
         self._publish_status(task_id, TaskStatus.WORKING, f'c_ij={bid:.4f}')
-        self._set_agent_status(AgentCard.STATE_BUSY, task_id)
-        if not self.estop:
-            self._send_leg()
+        self._publish_agent_status()
+        self._send_leg()
 
     def _track_distance(self):
         if self.task is None:
@@ -346,7 +395,17 @@ class CbaaAgent(Node):
                                                 card.pose.y - self.task['last_pose'][1])
         self.task['last_pose'] = (card.pose.x, card.pose.y)
 
+    # ------------------------------------------------------------ Nav2 hedefi
+    def _stop_nav(self):
+        """Aktif hedefi iptal et; bekleyen geri çağrıları geçersiz kıl."""
+        self.nav_seq += 1
+        if self.nav_handle is not None:
+            self.nav_handle.cancel_goal_async()
+            self.nav_handle = None
+
     def _send_leg(self):
+        if self.task is None or self.task['leg'] not in ('pickup', 'dropoff') or self.pauses:
+            return
         leg = self.task['leg']
         goal = NavigateToPose.Goal()
         goal.pose = getattr(self.task['ann'], leg)
@@ -354,42 +413,64 @@ class CbaaAgent(Node):
         if not self.nav_client.server_is_ready():   # callback içinde bloklama yok
             self._finish_task(TaskStatus.FAILED, 'navigate_to_pose sunucusu yok')
             return
+        self._stop_nav()
+        seq = self.nav_seq
         self.get_logger().info(
             f"{self.agent_id}: {self.task['id']} -> {leg} "
             f'({goal.pose.pose.position.x:.2f}, {goal.pose.pose.position.y:.2f})')
-        self.nav_handle = None
         self.nav_client.send_goal_async(goal).add_done_callback(
-            lambda f, leg=leg: self._on_nav_goal(leg, f))
+            lambda f, seq=seq, leg=leg: self._on_nav_goal(seq, leg, f))
+        self._publish_agent_status()
 
-    def _on_nav_goal(self, leg, fut):
+    def _on_nav_goal(self, seq, leg, fut):
         handle = fut.result()
-        if self.task is None or self.task['leg'] != leg:
+        if seq != self.nav_seq:
+            if handle is not None and handle.accepted:
+                handle.cancel_goal_async()   # bu arada bekletildi / yeniden planlandı
             return
         if handle is None or not handle.accepted:
             self._finish_task(TaskStatus.FAILED, f'{leg} hedefi reddedildi')
             return
         self.nav_handle = handle
         handle.get_result_async().add_done_callback(
-            lambda f, leg=leg: self._on_nav_result(leg, f))
+            lambda f, seq=seq, leg=leg: self._on_nav_result(seq, leg, f))
 
-    def _on_nav_result(self, leg, fut):
-        if self.task is None or self.task['leg'] != leg:
-            return
+    def _on_nav_result(self, seq, leg, fut):
+        if seq != self.nav_seq or self.task is None:
+            return   # iptal edilmiş eski hedef (HOLD/YIELD/REPLAN/E-Stop)
         status = fut.result().status
         self.nav_handle = None
         if status == GoalStatus.STATUS_SUCCEEDED:
+            self.task['retries'] = 0
             if leg == 'pickup':
                 self.task['leg'] = 'dwell'
                 self.get_logger().info(
                     f"{self.agent_id}: {self.task['id']} alındı, {self.pickup_dwell:.1f} s "
                     'yükleme')
                 self.dwell_timer = self.create_timer(self.pickup_dwell, self._after_dwell)
+                self._publish_agent_status()
             else:
                 self._finish_task(TaskStatus.COMPLETED, 'İş Tamamlandı')
-        elif status == GoalStatus.STATUS_CANCELED and self.estop:
-            pass   # E-Stop serbest kalınca _on_estop bacağı yeniden gönderir
+        elif self.task['retries'] < self.max_leg_retries:
+            self.task['retries'] += 1
+            self.get_logger().warn(
+                f"{self.agent_id}: {leg} navigasyonu başarısız ({status}); "
+                f"{self.leg_retry_delay:.0f} s sonra yeniden deneme "
+                f"{self.task['retries']}/{self.max_leg_retries}")
+            self._cancel_retry()
+            self.retry_timer = self.create_timer(self.leg_retry_delay, self._retry_leg)
         else:
             self._finish_task(TaskStatus.FAILED, f'{leg} navigasyonu başarısız ({status})')
+
+    def _cancel_retry(self):
+        if self.retry_timer is not None:
+            self.retry_timer.cancel()
+            self.destroy_timer(self.retry_timer)
+            self.retry_timer = None
+
+    def _retry_leg(self):
+        self._cancel_retry()
+        self._send_leg()            # bekletme varsa _resume gönderir
 
     def _after_dwell(self):
         self.dwell_timer.cancel()
@@ -398,13 +479,203 @@ class CbaaAgent(Node):
         if self.task is None:
             return
         self.task['leg'] = 'dropoff'
-        if not self.estop:
+        self._publish_agent_status()
+        self._send_leg()            # bekletme varsa _resume gönderir
+
+    # ------------------------------------------------------ bekletme / devam
+    def _pause(self, reason):
+        first = not self.pauses
+        self.pauses.add(reason)
+        if first and self.task is not None:
+            self._stop_nav()
+        self._publish_agent_status()
+
+    def _resume(self, reason):
+        self.pauses.discard(reason)
+        if reason == 'yield':
+            self._cancel_yield()
+        self._publish_agent_status()
+        if not self.pauses:
             self._send_leg()
+
+    def _cancel_yield(self):
+        if self.yield_timer is not None:
+            self.yield_timer.cancel()
+            self.destroy_timer(self.yield_timer)
+            self.yield_timer = None
+        if self.backup_handle is not None:
+            self.backup_handle.cancel_goal_async()
+            self.backup_handle = None
+
+    def _yield_timeout(self):
+        self.get_logger().warn(f'{self.agent_id}: YIELD zaman aşımı -> devam')
+        self._resume('yield')
+
+    # ---------------------------------------------------- kenara çekilme
+    def _start_yield_maneuver(self, other_agent=''):
+        """Kenara çekil: global costmap'te footprint'i boş, kazanandan uzak poz seç."""
+        if 'yield' not in self.pauses:
+            return
+        card = self._own_card()
+        if card is None or self.yield_side_m <= 0.0 or \
+                not self.costmap_client.service_is_ready():
+            self.get_logger().warn(f'{self.agent_id}: kenara çekilme yok -> geri çekilme')
+            self._start_backup()
+            return
+        own_pose = (card.pose.x, card.pose.y, card.pose.theta)
+        entry = self.cards.get(other_agent)
+        other_pose = None
+        if entry is not None and self._fresh(entry[1], self.card_timeout):
+            o = entry[0].pose
+            other_pose = (o.x, o.y, o.theta)
+        lateral = tuple(v for v in (self.yield_side_m, self.yield_side_m - 0.2,
+                                    self.yield_side_m - 0.4) if v >= 0.3)
+
+        def on_costmap(fut):
+            if 'yield' not in self.pauses:
+                return
+            res = fut.result()
+            if res is None:
+                self._start_backup()
+                return
+            cm = res.map
+            md = cm.metadata
+            ox, oy = md.origin.position.x, md.origin.position.y
+            r, w, h = md.resolution, md.size_x, md.size_y
+
+            def cost_at(x, y):
+                cx, cy = int((x - ox) / r), int((y - oy) / r)
+                if 0 <= cx < w and 0 <= cy < h:
+                    return cm.data[cy * w + cx]
+                return None
+            cand = choose_yield_pose(own_pose, other_pose, cost_at,
+                                     min_other_distance=self.yield_min_other_distance,
+                                     lateral=lateral, forward=self.yield_forward_m,
+                                     yaw_offset=self.yield_yaw_offset)
+            if cand is None:
+                self.get_logger().warn(
+                    f'{self.agent_id}: costmap\'te boş kenar yok -> geri çekilme')
+                self._start_backup()
+                return
+            name, gx, gy, gth = cand
+            pose = PoseStamped()
+            pose.header.frame_id = 'map'
+            pose.header.stamp = self._now().to_msg()
+            pose.pose.position.x, pose.pose.position.y = gx, gy
+            pose.pose.orientation.z = math.sin(gth / 2.0)
+            pose.pose.orientation.w = math.cos(gth / 2.0)
+            self._send_yield_goal(name, pose)
+        self.costmap_client.call_async(GetCostmap.Request()).add_done_callback(on_costmap)
+
+    def _send_yield_goal(self, side, pose):
+        self._stop_nav()
+        seq = self.nav_seq
+        self.get_logger().info(
+            f'{self.agent_id}: YIELD -> {side} tarafa çekiliyor '
+            f'({pose.pose.position.x:.2f}, {pose.pose.position.y:.2f})')
+        goal = NavigateToPose.Goal()
+        goal.pose = pose
+
+        def on_result(fut):
+            if seq != self.nav_seq:
+                return
+            self.nav_handle = None
+            if fut.result().status != GoalStatus.STATUS_SUCCEEDED and 'yield' in self.pauses:
+                self.get_logger().warn(f'{self.agent_id}: kenara çekilme başarısız -> geri')
+                self._start_backup()
+
+        def on_goal(fut):
+            handle = fut.result()
+            if seq != self.nav_seq:
+                if handle is not None and handle.accepted:
+                    handle.cancel_goal_async()
+                return
+            if handle is None or not handle.accepted:
+                self._start_backup()
+                return
+            self.nav_handle = handle
+            handle.get_result_async().add_done_callback(on_result)
+        self.nav_client.send_goal_async(goal).add_done_callback(on_goal)
+
+    def _start_backup(self):
+        if self.yield_backup_m <= 0.0 or not self.backup_client.server_is_ready():
+            return
+        goal = BackUp.Goal()
+        goal.target.x = float(self.yield_backup_m)
+        goal.speed = float(self.yield_backup_speed)
+        goal.time_allowance.sec = int(self.yield_backup_m / self.yield_backup_speed) + 5
+
+        def on_goal(fut):
+            handle = fut.result()
+            if handle is not None and handle.accepted:
+                if 'yield' in self.pauses:
+                    self.backup_handle = handle
+                else:
+                    handle.cancel_goal_async()
+        self.backup_client.send_goal_async(goal).add_done_callback(on_goal)
+
+    # ------------------------------------------------- kilitlenme komutları
+    def _on_command(self, req, res):
+        action = ACTION_NAMES.get(req.action, str(req.action))
+        res.success, res.message = True, action
+        if req.action == DeadlockOverride.Request.RELEASE:
+            for r in ('hold', 'yield'):
+                if r in self.pauses:
+                    self._resume(r)
+            res.message = 'serbest'
+        elif req.action == DeadlockOverride.Request.YIELD:
+            # Görevsiz (IDLE) ajan da yol verebilir: koridoru kapatan boştaki robot
+            # kenara çekilir (görevi olmadığından devam edecek bacak yok).
+            if req.priority_agent == self.agent_id:
+                res.message = 'geçiş üstünlüğü bende, devam'
+            elif 'yield' not in self.pauses:
+                self._pause('yield')
+                self._start_yield_maneuver(req.priority_agent)
+                self.yield_timer = self.create_timer(self.yield_timeout, self._yield_timeout)
+                res.message = f'yol veriliyor ({req.priority_agent or "?"} geçsin)'
+        elif self.task is None:
+            res.success, res.message = False, 'aktif görev yok'
+        elif req.action == DeadlockOverride.Request.HOLD:
+            self._pause('hold')
+            res.message = 'beklemede (görev korunuyor)'
+        elif req.action == DeadlockOverride.Request.REPLAN:
+            if self.pauses or self.task['leg'] not in ('pickup', 'dropoff'):
+                res.message = 'bekletmede/yüklemede: yeniden planlama devamda yapılacak'
+            else:
+                self._send_leg()
+                res.message = 'bacak yeniden planlandı'
+        else:
+            res.success, res.message = False, f'bilinmeyen komut {req.action}'
+        self.get_logger().info(
+            f'{self.agent_id}: komut {action} ({req.reason}) -> {res.message} '
+            f'[mod={self.mode()}]')
+        if res.success:
+            self._publish_event(req.action, req.reason, req.priority_agent)
+        return res
+
+    def _publish_event(self, action, reason, other=''):
+        ev = DeadlockEvent()
+        ev.header.stamp = self._now().to_msg()
+        ev.agent_id = self.agent_id
+        ev.other_agent_id = other if other != self.agent_id else ''
+        ev.event = DeadlockEvent.COMMAND
+        ev.action = action
+        ev.reason = reason
+        card = self._own_card()
+        if card is not None:
+            ev.pose = card.pose
+        self.pub_events.publish(ev)
 
     def _finish_task(self, status, message):
         task = self.task
         self._track_distance()
         self.task = None
+        self.nav_seq += 1
+        self.nav_handle = None
+        self._cancel_yield()
+        self._cancel_retry()
+        self.pauses.discard('hold')
+        self.pauses.discard('yield')
         duration = (self._now() - task['start']).nanoseconds * 1e-9
         self._publish_status(task['id'], status, message)
         self.get_logger().info(
@@ -424,7 +695,7 @@ class CbaaAgent(Node):
         self.cbaa.clear_bids()      # konum değişti -> d_ij'ler yeniden hesaplanır
         self.d_pose = None
         self.stable_rounds = 0
-        self._set_agent_status(AgentCard.STATE_IDLE)
+        self._publish_agent_status()
 
 
 def main(args=None):

@@ -55,6 +55,9 @@ class AgentCardPublisher(Node):
         self.estop = False
         self.agent_state = AgentCard.STATE_IDLE
         self.task_id = ''
+        self.mode = 'idle'
+        self.priority = 0
+        self.goal = None
         self.amcl = None          # (x, y, theta, Time)
         self.pose = None          # (x, y, theta)
         self.pose_source = ''
@@ -87,6 +90,9 @@ class AgentCardPublisher(Node):
             d = json.loads(msg.data)
             self.agent_state = int(d.get('state', AgentCard.STATE_IDLE))
             self.task_id = str(d.get('task_id', ''))
+            self.mode = str(d.get('mode', 'idle'))
+            self.priority = int(d.get('priority', 0))
+            self.goal = d.get('goal')
         except (ValueError, TypeError) as e:
             self.get_logger().error(f'agent_status çözülemedi: {e}')
 
@@ -156,6 +162,9 @@ class AgentCardPublisher(Node):
             'battery': round(card.battery, 4),
             'state': state,
             'current_task_id': self.task_id,
+            'mode': 'estop' if self.estop else self.mode,
+            'priority': self.priority,
+            'goal': self.goal,
         })
         self.pub.publish(card)
 

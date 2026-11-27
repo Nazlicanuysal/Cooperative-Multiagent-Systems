@@ -32,6 +32,8 @@ setup(
             'agent_card_publisher = fleet_manager.agent_card_publisher:main',
             'cbaa_agent = fleet_manager.cbaa_agent_node:main',
             'fleet_e2e_test = fleet_manager.fleet_e2e_test:main',
+            'drpa = fleet_manager.drpa_node:main',
+            'drpa_e2e_test = fleet_manager.drpa_e2e_test:main',
         ],
     },
 )
