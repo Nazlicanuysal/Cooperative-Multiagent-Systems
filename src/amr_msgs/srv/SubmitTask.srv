@@ -1,0 +1,9 @@
+# Dispatcher'a yeni görev girişi. Servis: /fleet/submit_task
+geometry_msgs/PoseStamped pickup
+geometry_msgs/PoseStamped dropoff
+uint8 priority
+string description
+---
+bool accepted
+string task_id
+string message

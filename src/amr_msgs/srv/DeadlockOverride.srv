@@ -1,0 +1,15 @@
+# Hibrit müdahale: ajanların çözemediği kilitlenmede merkezi kural.
+# Servis: /fleet/deadlock_override
+
+uint8 HOLD = 0                  # agent_ids durdurulur
+uint8 RELEASE = 1               # agent_ids serbest bırakılır
+uint8 YIELD = 2                 # priority_agent geçer, diğerleri bekler
+uint8 REPLAN = 3                # agent_ids rotalarını yeniden planlar
+
+string[] agent_ids
+uint8 action
+string priority_agent           # yalnızca YIELD için
+string reason
+---
+bool success
+string message

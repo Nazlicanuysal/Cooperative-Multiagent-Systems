@@ -1,0 +1,10 @@
+# Ajanın görev sonucunu SQL veri tabanına yazdırması. Servis: /fleet/report_task_result
+string task_id
+string agent_id
+uint8 status                    # amr_msgs/TaskStatus sabitleri (COMPLETED, FAILED, ...)
+string message
+float64 distance_travelled      # [m]
+float64 duration_sec            # [s], sim zamanı
+---
+bool success
+string message
