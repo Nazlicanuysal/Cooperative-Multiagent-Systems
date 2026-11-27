@@ -16,6 +16,9 @@ SRV_REPORT_RESULT = '/fleet/report_task_result'
 SRV_SET_ESTOP = '/fleet/set_estop'
 SRV_DEADLOCK_OVERRIDE = '/fleet/deadlock_override'
 TOPIC_DEADLOCK_EVENTS = '/fleet/deadlock_events'
+TOPIC_MOTOR_RUNTIME = '/fleet/motor_runtime'
+# Robot içi (göreli): stm32_bridge kilitli E-Stop durumu (amr_msgs/FleetEStop, latched)
+TOPIC_BRIDGE_ESTOP_STATE = 'estop_state'
 # Robot içi (göreli): CBAA ajanının kilitlenme komut servisi ve DRPA bulutu
 SRV_DEADLOCK_COMMAND = 'deadlock_command'
 TOPIC_VIRTUAL_OBSTACLES = 'virtual_obstacles'

@@ -52,3 +52,15 @@ def test_deadlock_events_accept_names_and_constants(tmp_path):
                                                        ('OVERRIDE', 'HOLD')]
     assert ev[0]['other_agent_id'] == 'amr_1' and ev[0]['distance'] == 1.7
     assert [e['agent_id'] for e in db.deadlock_events('amr_1')] == ['amr_1']
+
+
+def test_motor_runtime_rows(tmp_path):
+    db = _db(tmp_path)
+    db.log_motor_runtime('amr_1', 1.5, 10.0, 0, False, stamp=1.0)
+    db.log_motor_runtime('amr_1', 4.0, 15.0, 1, True, ['local', 'fleet'], True, True,
+                         stamp=2.0)
+    db.log_motor_runtime('amr_2', 0.0, 5.0, 0, False, stamp=2.0)
+    rows = db.motor_runtime('amr_1')
+    assert [r['active_time_s'] for r in rows] == [1.5, 4.0]
+    assert rows[1]['estop_sources'] == 'local,fleet' and rows[1]['estop_latched'] == 1
+    assert len(db.motor_runtime('amr_2')) == 1

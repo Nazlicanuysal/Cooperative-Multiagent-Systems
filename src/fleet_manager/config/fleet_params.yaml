@@ -12,6 +12,7 @@
     reannounce_period: 5.0             # [s] açık görevlerin yeniden ilanı
     db_poll_period: 2.0                # [s] DB'ye dışarıdan eklenen görevleri arama
     agent_log_period: 5.0              # [s] agent_log örnekleme aralığı
+    runtime_log_period: 5.0            # [s] motor_runtime örnekleme (kilit değişimi anında)
 
 # --- robot başına düğümler (/amr_X/...) ---
 /**/agent_card_publisher:

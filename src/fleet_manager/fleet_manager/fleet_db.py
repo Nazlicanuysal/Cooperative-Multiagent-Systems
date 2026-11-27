@@ -6,6 +6,7 @@ Tablolar:
   task_events  : her durum değişikliğinin zaman damgalı kaydı
   agent_log    : ajanların periyodik konum / batarya / durum örnekleri
   deadlock_events : I_trap, çatışma ve merkezi DeadlockOverride olayları
+  motor_runtime   : stm32_bridge'in periyodik aktif sürüş süresi ve güvenlik durumu
 """
 
 import os
@@ -54,6 +55,19 @@ CREATE TABLE IF NOT EXISTS agent_log (
     state     INTEGER,
     task_id   TEXT NOT NULL DEFAULT '',
     stamp     REAL
+);
+CREATE TABLE IF NOT EXISTS motor_runtime (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id       TEXT NOT NULL,
+    hardware_mode  INTEGER NOT NULL DEFAULT 0,
+    active_time_s  REAL,
+    uptime_s       REAL,
+    estop_count    INTEGER,
+    estop_latched  INTEGER,
+    estop_sources  TEXT NOT NULL DEFAULT '',
+    watchdog       INTEGER,
+    mcu_ok         INTEGER,
+    stamp          REAL
 );
 CREATE TABLE IF NOT EXISTS deadlock_events (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,3 +222,25 @@ class FleetDatabase:
             q += ' WHERE agent_id = ?'
             args = (agent_id,)
         return [dict(zip(cols, r)) for r in self.conn.execute(q + ' ORDER BY id', args)]
+
+    # --------------------------------------------------------- motor süresi
+    def log_motor_runtime(self, agent_id, active_time_s, uptime_s, estop_count,
+                          estop_latched, estop_sources=(), watchdog=False, mcu_ok=True,
+                          hardware_mode=False, stamp=None):
+        self.conn.execute(
+            'INSERT INTO motor_runtime (agent_id, hardware_mode, active_time_s, uptime_s, '
+            'estop_count, estop_latched, estop_sources, watchdog, mcu_ok, stamp) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (agent_id, int(hardware_mode), float(active_time_s), float(uptime_s),
+             int(estop_count), int(estop_latched), ','.join(estop_sources), int(watchdog),
+             int(mcu_ok), stamp))
+        self.conn.commit()
+
+    def motor_runtime(self, agent_id):
+        """Bir ajanın motor_runtime örnekleri (zaman sırasıyla)."""
+        cols = ('agent_id', 'hardware_mode', 'active_time_s', 'uptime_s', 'estop_count',
+                'estop_latched', 'estop_sources', 'watchdog', 'mcu_ok', 'stamp')
+        rows = self.conn.execute(
+            f'SELECT {", ".join(cols)} FROM motor_runtime WHERE agent_id = ? ORDER BY id',
+            (agent_id,)).fetchall()
+        return [dict(zip(cols, r)) for r in rows]

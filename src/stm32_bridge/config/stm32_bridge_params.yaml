@@ -1,0 +1,25 @@
+# stm32_bridge parametreleri. Profil 'hardware_mode' ile seçilir:
+#   hardware_mode: False -> 'sim.*'      (Gazebo, launch_sim.launch.py)
+#   hardware_mode: True  -> 'hardware.*' (RPi 4 -> micro-ROS UART -> STM32F407)
+/**/stm32_bridge:
+  ros__parameters:
+    use_sim_time: True                 # donanım launch'ı bunu False ile ezer
+    hardware_mode: False
+    output_rate: 50.0                  # [Hz] = micro-ROS UART komut hızı
+    runtime_publish_period: 1.0        # [s] /fleet/motor_runtime
+    # Güvenli hız sınırları (velocity_smoother [-0.10, 0.65] / ±1.2 ve MPPI wz_max 1.9 kapsanır)
+    max_vx: 0.65                       # [m/s]
+    min_vx: -0.15                      # [m/s]
+    max_wz: 1.9                        # [rad/s]
+    # E-Stop serbest bırakma politikası:
+    #   manual        (ISO 13850, varsayılan): tüm kaynaklar false + /amr_X/reset_estop
+    #   auto_on_clear : tüm kaynaklar false olunca kendiliğinden
+    reset_policy: "manual"
+    sim:
+      cmd_watchdog_timeout: 0.5        # [s] twist_mux zaman aşımıyla aynı
+      require_mcu_heartbeat: False     # Gazebo'da MCU yok
+      mcu_heartbeat_timeout: 0.3
+    hardware:
+      cmd_watchdog_timeout: 0.25       # [s] UART 50 Hz -> ~12 komut kaybı
+      require_mcu_heartbeat: True      # kalp atışı kesilirse kilitli E-Stop
+      mcu_heartbeat_timeout: 0.3       # [s] STM32 >= 10 Hz yayınlar

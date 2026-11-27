@@ -2,14 +2,22 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>stm32_bridge</name>
-  <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="uysalnazliican@gmial.com">nazlican</maintainer>
-  <license>TODO: License declaration</license>
+  <version>0.1.0</version>
+  <description>Safety bridge from twist_mux to STM32F407 over micro-ROS: latched ISO 13850 E-Stop, command and MCU heartbeat watchdogs, velocity clamping, motor runtime reporting</description>
+  <maintainer email="uysalnazliican@gmail.com">nazlican</maintainer>
+  <license>Apache-2.0</license>
 
   <depend>rclpy</depend>
   <depend>std_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>amr_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>nav2_msgs</depend>
+  <depend>action_msgs</depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

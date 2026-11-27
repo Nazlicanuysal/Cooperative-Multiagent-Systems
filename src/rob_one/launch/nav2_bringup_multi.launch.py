@@ -60,7 +60,7 @@ def generate_launch_description():
 
     # Hız zinciri:
     # controller/behavior -> cmd_vel_nav -> velocity_smoother -> cmd_vel_nav_smoothed
-    # -> twist_mux (cmd_vel_out -> cmd_vel olarak remap edilmeli) -> diff_drive
+    # -> twist_mux (cmd_vel_out -> cmd_vel_mux) -> stm32_bridge -> cmd_vel -> diff_drive/STM32
     nav_cmd_remap = [('cmd_vel', 'cmd_vel_nav')]
 
     common = dict(output='screen', respawn=use_respawn, respawn_delay=2.0,

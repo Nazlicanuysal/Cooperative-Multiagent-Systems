@@ -121,6 +121,8 @@ def generate_launch_description():
 
     nav2_params_file = os.path.join(pkg_share, 'config', 'nav2_params.yaml')
     twist_mux_params = os.path.join(pkg_share, 'config', 'twist_mux.yaml')
+    bridge_params = os.path.join(get_package_share_directory('stm32_bridge'), 'config',
+                                 'stm32_bridge_params.yaml')
     map_file = LaunchConfiguration('map')
     declare_map = DeclareLaunchArgument(
         # Varsayılan: deneme.world collision geometrisinden üretilen ground-truth harita
@@ -185,8 +187,14 @@ def generate_launch_description():
                 package='twist_mux', executable='twist_mux', name='twist_mux',
                 output='screen',
                 parameters=[twist_mux_params, {'use_sim_time': True}],
-                # twist_mux 'cmd_vel_out' (göreli) yayınlar -> /amr_X/cmd_vel
-                remappings=[('cmd_vel_out', 'cmd_vel')]),
+                # twist_mux 'cmd_vel_out' -> /amr_X/cmd_vel_mux -> stm32_bridge -> /amr_X/cmd_vel
+                remappings=[('cmd_vel_out', 'cmd_vel_mux')]),
+            # Güvenlik köprüsü (kilitli E-Stop, watchdog, hız kırpma), simülasyon profili
+            Node(
+                package='stm32_bridge', executable='stm32_bridge', name='stm32_bridge',
+                output='screen',
+                parameters=[bridge_params, {'use_sim_time': True, 'hardware_mode': False,
+                                            'agent_id': ns}]),
         ])
         actions.append(base_group)
 

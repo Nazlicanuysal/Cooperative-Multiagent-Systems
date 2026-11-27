@@ -14,6 +14,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/CbaaBid.msg"
   "msg/FleetEStop.msg"
   "msg/DeadlockEvent.msg"
+  "msg/MotorRuntime.msg"
   "srv/SubmitTask.srv"
   "srv/ReportTaskResult.srv"
   "srv/DeadlockOverride.srv"

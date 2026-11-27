@@ -3,7 +3,8 @@ Agent Card yayıncısı (robot başına, /amr_X isim uzayında).
 
 Konum  : TF map -> amr_X/base_footprint (birincil), /amr_X/amcl_pose (yedek).
 Batarya: sanal model, B_i in [0, 1]; kat edilen yol ve zamanla azalır.
-Durum  : /fleet/estop (ESTOP) > konum yok (ERROR) > CBAA ajanının bildirdiği durum.
+Durum  : /fleet/estop veya /amr_X/estop_state (stm32_bridge kilidi) -> ESTOP >
+         konum yok (ERROR) > CBAA ajanının bildirdiği durum.
 Çıktı  : /fleet/agent_cards (tipli alanlar + card_json).
 
 Test için batarya çalışırken değiştirilebilir:
@@ -25,7 +26,8 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from fleet_manager.fleet_common import (QOS_ESTOP, QOS_LATCHED, QOS_RELIABLE,
-                                        TOPIC_AGENT_CARDS, TOPIC_AGENT_STATUS, TOPIC_ESTOP,
+                                        TOPIC_AGENT_CARDS, TOPIC_AGENT_STATUS,
+                                        TOPIC_BRIDGE_ESTOP_STATE, TOPIC_ESTOP,
                                         yaw_from_quat)
 
 
@@ -66,6 +68,9 @@ class AgentCardPublisher(Node):
         self.last_drain_time = None
 
         self.create_subscription(FleetEStop, TOPIC_ESTOP, self._on_estop, QOS_ESTOP)
+        self.bridge_estop = False
+        self.create_subscription(FleetEStop, TOPIC_BRIDGE_ESTOP_STATE, self._on_bridge_estop,
+                                 QOS_LATCHED)
         self.create_subscription(String, TOPIC_AGENT_STATUS, self._on_status, QOS_LATCHED)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, 10)
         self.pub = self.create_publisher(AgentCard, TOPIC_AGENT_CARDS, QOS_RELIABLE)
@@ -84,6 +89,9 @@ class AgentCardPublisher(Node):
 
     def _on_estop(self, msg):
         self.estop = msg.engaged
+
+    def _on_bridge_estop(self, msg):
+        self.bridge_estop = msg.engaged
 
     def _on_status(self, msg):
         try:
@@ -138,7 +146,7 @@ class AgentCardPublisher(Node):
             now - self.last_pose_time < Duration(seconds=self.pose_timeout)
         self._update_battery(now)
 
-        if self.estop:
+        if self.estop or self.bridge_estop:
             state = AgentCard.STATE_ESTOP
         elif not pose_ok:
             state = AgentCard.STATE_ERROR
@@ -162,7 +170,7 @@ class AgentCardPublisher(Node):
             'battery': round(card.battery, 4),
             'state': state,
             'current_task_id': self.task_id,
-            'mode': 'estop' if self.estop else self.mode,
+            'mode': 'estop' if (self.estop or self.bridge_estop) else self.mode,
             'priority': self.priority,
             'goal': self.goal,
         })

@@ -1,22 +1,26 @@
+from glob import glob
+
 from setuptools import find_packages, setup
 
 package_name = 'stm32_bridge'
 
 setup(
     name=package_name,
-    version='0.0.0',
+    version='0.1.0',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
-        ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name, ['package.xml', 'README.md']),
+        ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='nazlican',
-    maintainer_email='“uysalnazliican@gmial.com”',
-    description='TODO: Package description',
-    license='TODO: License declaration',
+    maintainer_email='uysalnazliican@gmail.com',
+    description='Safety bridge between twist_mux and STM32/micro-ROS (latched E-Stop, watchdogs)',
+    license='Apache-2.0',
     extras_require={
         'test': [
             'pytest',
@@ -24,6 +28,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'stm32_bridge = stm32_bridge.bridge_node:main',
+            'bridge_safety_test = stm32_bridge.bridge_safety_test:main',
         ],
     },
 )

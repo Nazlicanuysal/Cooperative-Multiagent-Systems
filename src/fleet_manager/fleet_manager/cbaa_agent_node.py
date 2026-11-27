@@ -53,7 +53,8 @@ from fleet_manager.fleet_common import (ACTION_NAMES, agent_status_json, QOS_EST
                                         SRV_REPORT_RESULT, TOPIC_AGENT_CARDS,
                                         TOPIC_AGENT_STATUS, TOPIC_CBAA_BIDS,
                                         TOPIC_DEADLOCK_EVENTS, TOPIC_ESTOP,
-                                        TOPIC_TASK_ANNOUNCEMENTS, TOPIC_TASK_STATUS)
+                                        TOPIC_TASK_ANNOUNCEMENTS, TOPIC_TASK_STATUS,
+                                        TOPIC_BRIDGE_ESTOP_STATE)
 
 CLOSED_STATUSES = (TaskStatus.WORKING, TaskStatus.COMPLETED, TaskStatus.FAILED,
                    TaskStatus.CANCELED)
@@ -118,7 +119,10 @@ class CbaaAgent(Node):
                                  QOS_RELIABLE)
         self.create_subscription(CbaaBid, TOPIC_CBAA_BIDS, self._on_bid, QOS_RELIABLE)
         self.create_subscription(AgentCard, TOPIC_AGENT_CARDS, self._on_card, QOS_RELIABLE)
+        self.estop_sources = set()  # {'fleet', 'bridge'}
         self.create_subscription(FleetEStop, TOPIC_ESTOP, self._on_estop, QOS_ESTOP)
+        self.create_subscription(FleetEStop, TOPIC_BRIDGE_ESTOP_STATE, self._on_bridge_estop,
+                                 QOS_LATCHED)
         self.path_client = ActionClient(self, ComputePathToPose, 'compute_path_to_pose')
         self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.backup_client = ActionClient(self, BackUp, 'backup')
@@ -160,13 +164,26 @@ class CbaaAgent(Node):
         self.cards[msg.agent_id] = (msg, self._now())
 
     def _on_estop(self, msg):
-        if msg.engaged == ('estop' in self.pauses):
+        self._set_estop_source('fleet', msg.engaged)
+
+    def _on_bridge_estop(self, msg):
+        """stm32_bridge kilidi (yerel e_stop, global, MCU kalp atışı; reset'e kadar)."""
+        self._set_estop_source('bridge', msg.engaged)
+
+    def _set_estop_source(self, source, engaged):
+        before = bool(self.estop_sources)
+        if engaged:
+            self.estop_sources.add(source)
+        else:
+            self.estop_sources.discard(source)
+        after = bool(self.estop_sources)
+        if after == before:
             return
-        if msg.engaged:
-            self.get_logger().warn(f'{self.agent_id}: E-STOP -> navigasyon iptal')
+        if after:
+            self.get_logger().warn(f'{self.agent_id}: E-STOP ({source}) -> navigasyon iptal')
             self._pause('estop')
         else:
-            self.get_logger().info(f'{self.agent_id}: E-Stop serbest')
+            self.get_logger().info(f'{self.agent_id}: E-Stop serbest -> devam')
             self._resume('estop')
 
     # ================================================================ yardımcı

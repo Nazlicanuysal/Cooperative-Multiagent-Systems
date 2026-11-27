@@ -1,9 +1,10 @@
 # '/**' joker karakteri: düğüm hangi isim uzayında olursa olsun (/amr_1/twist_mux,
 # /amr_2/twist_mux) bu parametreler yüklenir.
 #
-# ÖNEMLİ: twist_mux çıktısını 'cmd_vel_out' topic'ine yayınlar. Node tanımında
-#   remappings=[('cmd_vel_out', 'cmd_vel')]
-# EKLENMEZSE çıktı /amr_X/cmd_vel_out'a gider ve Gazebo diff_drive robotu sürmez.
+# Hız zinciri (Faz 4):
+#   velocity_smoother -> twist_mux -> cmd_vel_mux -> stm32_bridge -> cmd_vel (Gazebo / STM32)
+# twist_mux 'cmd_vel_out' yayınlar; launch_sim'de remappings=[('cmd_vel_out', 'cmd_vel_mux')].
+# Robotu doğrudan /amr_X/cmd_vel ile sürmek köprüyü atlar: YAPMAYIN.
 /**:
   ros__parameters:
     use_sim_time: True
@@ -20,3 +21,14 @@
         topic: cmd_vel_joy
         timeout: 0.5
         priority: 100
+    # Kilitler (std_msgs/Bool, göreli -> /amr_X/...). true iken önceliği daha düşük tüm
+    # girişler (hepsi < 255) kesilir. timeout 0.0 = kilit yayıncısının canlılığı izlenmez.
+    locks:
+      e_stop:                         # yerel E-Stop: operatör / STM32 EXTI kesmesi
+        topic: e_stop
+        timeout: 0.0
+        priority: 255
+      bridge_estop:                   # stm32_bridge kilitli durumu (yerel+global+MCU)
+        topic: estop_lock
+        timeout: 0.0
+        priority: 255

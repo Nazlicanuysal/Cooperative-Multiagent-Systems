@@ -10,13 +10,15 @@ Merkez görevi ATAMAZ; yalnızca ilan eder. Atamayı ajanlar CBAA ile yapar.
   /fleet/task_announcements   (RELIABLE)                      <- açık görevler
   /fleet/estop                (RELIABLE + TRANSIENT_LOCAL)
   /fleet/task_status, /fleet/agent_cards, /fleet/deadlock_events -> DB log
+  /fleet/motor_runtime (stm32_bridge)                         -> DB motor_runtime
 
 DB'ye doğrudan (ör. sqlite3 ile) SUBMITTED eklenen görevler de db_poll_period
 aralıkla bulunup ilan edilir. Açık görevler reannounce_period aralıkla yeniden
 ilan edilir (geç katılan ajanlar kaçırmasın).
 """
 
-from amr_msgs.msg import AgentCard, DeadlockEvent, FleetEStop, TaskAnnouncement, TaskStatus
+from amr_msgs.msg import (AgentCard, DeadlockEvent, FleetEStop, MotorRuntime,
+                          TaskAnnouncement, TaskStatus)
 from amr_msgs.srv import DeadlockOverride, ReportTaskResult, SubmitTask
 import rclpy
 from rclpy.node import Node
@@ -27,6 +29,7 @@ from fleet_manager.fleet_common import (ACTION_NAMES, QOS_ESTOP, QOS_RELIABLE,
                                         SRV_DEADLOCK_OVERRIDE, SRV_REPORT_RESULT,
                                         SRV_SET_ESTOP, SRV_SUBMIT_TASK, TOPIC_AGENT_CARDS,
                                         TOPIC_DEADLOCK_EVENTS, TOPIC_ESTOP,
+                                        TOPIC_MOTOR_RUNTIME,
                                         TOPIC_TASK_ANNOUNCEMENTS, TOPIC_TASK_STATUS,
                                         yaw_from_quat)
 from fleet_manager.fleet_db import FleetDatabase, TASK_STATUS_NAMES
@@ -41,6 +44,9 @@ class Dispatcher(Node):
         reannounce = float(self.declare_parameter('reannounce_period', 5.0).value)
         poll = float(self.declare_parameter('db_poll_period', 2.0).value)
         self.agent_log_period = float(self.declare_parameter('agent_log_period', 5.0).value)
+        self.runtime_log_period = float(
+            self.declare_parameter('runtime_log_period', 5.0).value)
+        self.last_runtime_log = {}
 
         self.db = FleetDatabase(db_path)
         self.get_logger().info(f'SQLite veri tabanı: {self.db.path}')
@@ -59,6 +65,8 @@ class Dispatcher(Node):
         self.create_subscription(DeadlockEvent, TOPIC_DEADLOCK_EVENTS, self._on_deadlock_event,
                                  QOS_RELIABLE)
         self.command_clients = {}
+        self.create_subscription(MotorRuntime, TOPIC_MOTOR_RUNTIME, self._on_runtime,
+                                 QOS_RELIABLE)
         self.create_timer(poll, self._poll_db)
         self.create_timer(reannounce, self._reannounce)
         self._publish_estop(False, 'başlangıç')
@@ -213,6 +221,19 @@ class Dispatcher(Node):
         if self.db.update_status(msg.task_id, status, msg.agent_id, msg.message,
                                  stamp=self._now()):
             self.get_logger().info(f'{msg.task_id}: {status} ({msg.agent_id})')
+
+    def _on_runtime(self, msg):
+        """stm32_bridge çalışma süresi: periyodik ve her kilit değişiminde kaydet."""
+        now = self._now()
+        last = self.last_runtime_log.get(msg.agent_id)
+        changed = last is None or last[1] != msg.estop_latched
+        if not changed and now - last[0] < self.runtime_log_period:
+            return
+        self.last_runtime_log[msg.agent_id] = (now, msg.estop_latched)
+        self.db.log_motor_runtime(msg.agent_id, msg.active_time_s, msg.uptime_s,
+                                  msg.estop_count, msg.estop_latched, list(msg.estop_sources),
+                                  msg.cmd_watchdog_active, msg.mcu_ok, msg.hardware_mode,
+                                  stamp=now)
 
     def _on_card(self, msg):
         now = self._now()
