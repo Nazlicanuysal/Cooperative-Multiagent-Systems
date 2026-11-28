@@ -107,11 +107,14 @@ class Stm32Bridge(Node):
             self.get_logger().warn(f'{self.agent_id}: NaN/inf komut reddedildi -> sıfır')
 
     def _set_source(self, source, active, reason=''):
+        before = (self.core.latched, tuple(self.core.active_sources()))
         entered = self.core.set_source(source, active)
         if entered:
             self.get_logger().error(f'{self.agent_id}: E-STOP KİLİTLENDİ ({source}) {reason}')
             self._publish_twist(0.0, 0.0)           # zamanlayıcıyı beklemeden dur
         self._publish_state()
+        if (self.core.latched, tuple(self.core.active_sources())) != before:
+            self._publish_runtime()                 # güvenlik olayı 1 Hz'i beklemesin
 
     def _on_local_estop(self, msg):
         self._set_source('local', msg.data)
@@ -130,6 +133,7 @@ class Stm32Bridge(Node):
         else:
             self.get_logger().warn(f'{self.agent_id}: reset_estop -> {res.message}')
         self._publish_state()
+        self._publish_runtime()                     # kilit açılışı da anında kayda geçsin
         return res
 
     # ------------------------------------------------------------------- çıkış
@@ -158,6 +162,7 @@ class Stm32Bridge(Node):
                 self.get_logger().error(
                     f'{self.agent_id}: E-STOP KİLİTLENDİ ({self.core.active_sources()})')
             self._publish_state()
+            self._publish_runtime()
         if reason != self._prev_reason:
             if reason == 'watchdog' and self._prev_reason == 'ok':
                 self.get_logger().warn(

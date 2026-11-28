@@ -223,13 +223,19 @@ class Dispatcher(Node):
             self.get_logger().info(f'{msg.task_id}: {status} ({msg.agent_id})')
 
     def _on_runtime(self, msg):
-        """stm32_bridge çalışma süresi: periyodik ve her kilit değişiminde kaydet."""
+        """
+        Log stm32_bridge runtime periodically and on every safety-state change.
+
+        Değişim anahtarı (latched, estop_count, kaynaklar): yalnızca latched'e bakmak,
+        kilit açılıp 1 s içinde başka kaynakla yeniden kapandığında (araya latched=false
+        mesajı girmeden) yeni kilidi ve kaynağını kaçırıyordu.
+        """
         now = self._now()
+        key = (msg.estop_latched, msg.estop_count, tuple(sorted(msg.estop_sources)))
         last = self.last_runtime_log.get(msg.agent_id)
-        changed = last is None or last[1] != msg.estop_latched
-        if not changed and now - last[0] < self.runtime_log_period:
+        if last is not None and last[1] == key and now - last[0] < self.runtime_log_period:
             return
-        self.last_runtime_log[msg.agent_id] = (now, msg.estop_latched)
+        self.last_runtime_log[msg.agent_id] = (now, key)
         self.db.log_motor_runtime(msg.agent_id, msg.active_time_s, msg.uptime_s,
                                   msg.estop_count, msg.estop_latched, list(msg.estop_sources),
                                   msg.cmd_watchdog_active, msg.mcu_ok, msg.hardware_mode,
