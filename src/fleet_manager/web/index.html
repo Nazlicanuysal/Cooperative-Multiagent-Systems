@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMR Filo Kontrol</title>
+<style>
+:root {
+  --bg: #0b0f17; --panel: #111827; --panel2: #0f1522; --line: #1f2937; --line2: #273244;
+  --text: #e5e7eb; --muted: #8b95a7; --dim: #5b6576;
+  --ok: #22c55e; --warn: #f59e0b; --crit: #ef4444; --info: #38bdf8;
+  --amr1: #38bdf8; --amr2: #a78bfa;
+  --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 var(--sans); }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0;
+  z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 14px; letter-spacing: .08em; text-transform: uppercase; margin: 0;
+  font-weight: 600; }
+header .sub { color: var(--muted); font-size: 12px; }
+.spacer { flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid
+  var(--line2); border-radius: 3px; font: 11px var(--mono); color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+.ok .dot, .dot.ok { background: var(--ok); } .warn .dot, .dot.warn { background: var(--warn); }
+.crit .dot, .dot.crit { background: var(--crit); } .info .dot { background: var(--info); }
+.chip.ok { color: var(--ok); border-color: #14532d; } .chip.warn { color: var(--warn);
+  border-color: #78350f; } .chip.crit { color: #fecaca; border-color: var(--crit);
+  background: #450a0a; }
+button { font: 600 12px var(--sans); color: var(--text); background: #1a2333; border: 1px solid
+  var(--line2); border-radius: 3px; padding: 6px 10px; cursor: pointer; }
+button:hover { border-color: #3b4a63; background: #1f2a3d; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.crit { background: #7f1d1d; border-color: var(--crit); color: #fff; }
+button.ok { border-color: #166534; color: #bbf7d0; } button.warn { border-color: #92400e;
+  color: #fde68a; }
+#estopBtn { font-size: 13px; letter-spacing: .1em; padding: 9px 16px; min-width: 190px;
+  background: #991b1b; border: 2px solid var(--crit); }
+#estopBtn.engaged { background: var(--crit); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(239,68,68,.35); } }
+main { display: grid; grid-template-columns: 330px minmax(0, 1fr) 350px; gap: 1px;
+  background: var(--line); min-height: calc(100vh - 56px); }
+section { background: var(--bg); min-width: 0; }
+.pane { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.pane h2 { margin: 0 0 10px; font-size: 11px; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .1em; font-weight: 600; display: flex; justify-content: space-between;
+  align-items: center; gap: 8px; }
+label { display: block; color: var(--muted); font-size: 11px; margin: 8px 0 3px;
+  text-transform: uppercase; letter-spacing: .05em; }
+select, input { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid
+  var(--line2); border-radius: 3px; padding: 6px 8px; font: 12px var(--mono); }
+.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
+th { text-align: left; color: var(--dim); font-weight: 500; font-size: 10px; text-transform:
+  uppercase; letter-spacing: .06em; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 4px 6px; border-bottom: 1px solid #151c29; white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); } .dim { color: var(--dim); }
+.s-SUBMITTED { color: var(--warn); } .s-WORKING { color: var(--info); }
+.s-COMPLETED { color: var(--ok); } .s-FAILED, .s-CANCELED { color: var(--crit); }
+#mapWrap { position: relative; background: var(--panel2); border-bottom: 1px solid var(--line); }
+canvas { display: block; width: 100%; }
+.legend { position: absolute; left: 10px; bottom: 8px; display: flex; gap: 10px;
+  flex-wrap: wrap; font: 11px var(--mono); color: var(--muted); background: rgba(11,15,23,.8);
+  padding: 4px 8px; border: 1px solid var(--line); }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px;
+  vertical-align: -1px; }
+.card { border: 1px solid var(--line2); border-left: 3px solid var(--dim); background:
+  var(--panel); padding: 10px 12px; margin-bottom: 10px; }
+.card.ok { border-left-color: var(--ok); } .card.warn { border-left-color: var(--warn); }
+.card.crit { border-left-color: var(--crit); }
+.card .head { display: flex; justify-content: space-between; align-items: center; }
+.card .name { font: 600 14px var(--mono); }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; margin: 8px 0;
+  font: 12px var(--mono); }
+.kv span:nth-child(odd) { color: var(--dim); font-size: 11px; text-transform: uppercase; }
+.bar { height: 6px; background: #1a2333; border-radius: 2px; overflow: hidden; margin-top: 3px; }
+.bar > div { height: 100%; }
+.btns { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.btns button { padding: 4px 8px; font-size: 11px; }
+.feed { max-height: 220px; overflow: auto; font: 12px var(--mono); }
+.feed div { padding: 3px 0; border-bottom: 1px solid #151c29; display: flex; gap: 8px; }
+.tag { font-size: 10px; padding: 0 5px; border-radius: 2px; border: 1px solid; flex: none; }
+.tag.TRAP { color: var(--warn); } .tag.CONFLICT { color: var(--crit); }
+.tag.CLEAR { color: var(--ok); } .tag.OVERRIDE { color: #f0abfc; } .tag.COMMAND { color: var(--info); }
+.bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+.bottom > div { background: var(--bg); }
+#drawer { position: fixed; top: 0; right: 0; height: 100%; width: min(520px, 100%);
+  background: var(--panel); border-left: 1px solid var(--line2); transform: translateX(100%);
+  transition: transform .2s; z-index: 10; overflow: auto; padding: 14px 16px; }
+#drawer.open { transform: none; }
+#toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background:
+  var(--panel); border: 1px solid var(--line2); padding: 8px 14px; font: 12px var(--mono);
+  display: none; z-index: 20; }
+.banner { display: none; background: #450a0a; border-bottom: 1px solid var(--crit);
+  color: #fecaca; padding: 6px 16px; font: 600 12px var(--mono); letter-spacing: .04em; }
+@media (max-width: 1200px) { main { grid-template-columns: 1fr; } .bottom {
+  grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>AMR Filo Kontrol · ISA-101</h1>
+    <div class="sub">Hibrit CBAA + DRPA · ROS 2 Humble · <span id="simTime">—</span></div>
+  </div>
+  <span class="chip" id="linkChip"><span class="dot"></span><span>ROS bağlantısı</span></span>
+  <span class="chip" id="fleetChip"><span class="dot"></span><span>Filo</span></span>
+  <div class="spacer"></div>
+  <span class="chip" id="srcChip">E-Stop kaynakları: —</span>
+  <button id="estopBtn" onclick="toggleEstop()">GLOBAL E-STOP</button>
+  <button onclick="document.getElementById('drawer').classList.toggle('open')">ROS 2 Topic Haritası</button>
+</header>
+<div class="banner" id="latchBanner">MANUEL KİLİT (ISO 13850): kaynaklar temizlense bile hareket için her robotta Reset E-Stop gerekir</div>
+<main>
+  <section>
+    <div class="pane">
+      <h2>Görev Atama <span class="dim">/fleet/submit_task</span></h2>
+      <label>Alış (pickup)</label>
+      <select id="pickSel"></select>
+      <div class="row" id="pickXYZ"><input id="px" placeholder="x"><input id="py" placeholder="y"><input id="pyaw" placeholder="yaw"></div>
+      <label>Bırakış (dropoff)</label>
+      <select id="dropSel"></select>
+      <div class="row"><input id="dx" placeholder="x"><input id="dy" placeholder="y"><input id="dyaw" placeholder="yaw"></div>
+      <div class="row2">
+        <div><label>Öncelik</label><input id="prio" type="number" min="0" max="255" value="0"></div>
+        <div><label>Açıklama</label><input id="desc" placeholder="Palet 1 → Depo A"></div>
+      </div>
+      <div style="margin-top:10px"><button class="ok" onclick="submitTask()" style="width:100%">GÖREVİ İLAN ET</button></div>
+    </div>
+    <div class="pane">
+      <h2>Görevler <span class="dim" id="taskCount"></span></h2>
+      <table><thead><tr><th>Görev</th><th>Durum</th><th>Ajan</th><th class="num">Ö</th></tr></thead>
+      <tbody id="taskBody"></tbody></table>
+    </div>
+  </section>
+
+  <section>
+    <div id="mapWrap">
+      <canvas id="map" height="520"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--amr1)"></i>amr_1</span>
+        <span><i style="background:var(--amr2)"></i>amr_2</span>
+        <span><i style="background:var(--warn)"></i>DRPA sanal engel</span>
+        <span><i style="background:var(--crit)"></i>çatışma</span>
+        <span><i style="border:1px dashed var(--muted)"></i>hedef</span>
+      </div>
+    </div>
+    <div class="pane">
+      <h2>Canlı CBAA İhale Monitörü <span class="dim" id="weights"></span></h2>
+      <table><thead><tr><th>Ajan</th><th class="num">Tur</th><th>Görev</th><th class="num">d_ij</th>
+        <th class="num">w1·e^-αd</th><th class="num">w2·B_i</th><th class="num">c_ij</th>
+        <th class="num">y_ij</th><th>z_ij</th></tr></thead><tbody id="bidBody"></tbody></table>
+    </div>
+    <div class="bottom">
+      <div class="pane">
+        <h2>Kilitlenme Olayları <span class="dim">/fleet/deadlock_events</span></h2>
+        <div class="feed" id="eventFeed"></div>
+      </div>
+      <div class="pane">
+        <h2>Motor Çalışma Süresi <span class="dim">/fleet/motor_runtime</span></h2>
+        <table><thead><tr><th>Ajan</th><th class="num">Aktif s</th><th class="num">Uptime</th>
+          <th class="num">E-Stop #</th><th>Kilit</th><th>WD</th><th>MCU</th></tr></thead>
+          <tbody id="rtBody"></tbody></table>
+        <h2 style="margin-top:12px">Operatör günlüğü</h2>
+        <div class="feed" id="logFeed" style="max-height:110px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="pane"><h2>Ajan Kartları</h2><div id="cards"></div></div>
+  </section>
+</main>
+
+<aside id="drawer">
+  <h2 style="display:flex;justify-content:space-between;font-size:12px;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--muted)">ROS 2 Bağlantı / Topic Haritası
+    <button onclick="document.getElementById('drawer').classList.remove('open')">Kapat</button></h2>
+  <table>
+    <thead><tr><th>Ad</th><th>Tip</th><th>Yön</th></tr></thead>
+    <tbody>
+      <tr><td>/fleet/agent_cards</td><td>amr_msgs/AgentCard</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/cbaa_bids</td><td>amr_msgs/CbaaBid</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/task_announcements</td><td>amr_msgs/TaskAnnouncement</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/task_status</td><td>amr_msgs/TaskStatus</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/deadlock_events</td><td>amr_msgs/DeadlockEvent</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/motor_runtime</td><td>amr_msgs/MotorRuntime</td><td class="muted">sub</td></tr>
+      <tr><td>/fleet/estop</td><td>amr_msgs/FleetEStop (latched)</td><td class="muted">sub</td></tr>
+      <tr><td>/amr_X/estop_state</td><td>amr_msgs/FleetEStop (latched)</td><td class="muted">sub</td></tr>
+      <tr><td>/amr_X/virtual_obstacles</td><td>sensor_msgs/PointCloud2</td><td class="muted">sub</td></tr>
+      <tr><td>/map</td><td>nav_msgs/OccupancyGrid</td><td class="muted">sub</td></tr>
+      <tr><td>/amr_X/navigate_to_pose</td><td>nav2_msgs/NavigateToPose</td><td class="muted">action (şarj)</td></tr>
+    </tbody>
+  </table>
+  <h2 style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin-top:16px">Servisler</h2>
+  <table><thead><tr><th>Servis</th><th>Durum</th></tr></thead><tbody id="svcBody"></tbody></table>
+  <p class="muted" style="font-size:12px">HTTP: GET /api/state · /api/map.png · POST /api/submit_task · /api/estop ·
+    /api/reset_estop · /api/override (HOLD / RELEASE / YIELD / REPLAN) · /api/go_charge → /amr_X/navigate_to_pose</p>
+</aside>
+<div id="toast"></div>
+
+<script>
+const FOOT = [[0.68, 0.33], [0.68, -0.33], [-0.12, -0.33], [-0.12, 0.33]];
+const COLORS = {amr_1: '#38bdf8', amr_2: '#a78bfa'};
+let S = null, mapImg = null, mapMeta = null, lastOk = 0;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f = (v, n = 2) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : Number(v).toFixed(n);
+
+function toast(msg, bad) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  t.style.borderColor = bad ? 'var(--crit)' : 'var(--line2)';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500);
+}
+async function post(url, body) {
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify(body)});
+    const j = await r.json(); toast((j.ok ? '✓ ' : '✗ ') + (j.message || j.task_id || ''), !j.ok);
+    return j;
+  } catch (e) { toast('✗ ' + e, true); }
+}
+
+// ---------------------------------------------------------------- görev formu
+function fillStations() {
+  if (!S || $('pickSel').options.length) return;
+  for (const sel of ['pickSel', 'dropSel']) {
+    const s = $(sel); s.add(new Option('— özel konum —', ''));
+    for (const [name, p] of Object.entries(S.stations)) s.add(new Option(`${name}  (${p[0]}, ${p[1]})`, name));
+    s.onchange = () => {
+      const p = S.stations[s.value]; if (!p) return;
+      const k = sel === 'pickSel' ? ['px', 'py', 'pyaw'] : ['dx', 'dy', 'dyaw'];
+      k.forEach((id, i) => $(id).value = p[i].toFixed(2));
+    };
+  }
+  $('pickSel').value = 'Koridor Batı'; $('pickSel').onchange();
+  $('dropSel').value = 'Koridor Doğu'; $('dropSel').onchange();
+}
+function submitTask() {
+  const n = (id) => parseFloat($(id).value);
+  const pick = [n('px'), n('py'), n('pyaw')], drop = [n('dx'), n('dy'), n('dyaw')];
+  if ([...pick, ...drop].some(Number.isNaN)) { toast('✗ x, y, yaw sayısal olmalı', true); return; }
+  post('/api/submit_task', {pickup: pick, dropoff: drop, priority: parseInt($('prio').value || '0'),
+                            description: $('desc').value || `${$('pickSel').value || 'özel'} → ${$('dropSel').value || 'özel'}`});
+}
+function toggleEstop() {
+  const on = !(S && S.fleet_estop.engaged);
+  if (on || confirm('Global E-Stop kaynağını serbest bırak? (ISO 13850: robotlar ayrıca Reset E-Stop ister)'))
+    post('/api/estop', {engaged: on});
+}
+function resetEstop(a) { post('/api/reset_estop', {agent: a}); }
+function goCharge(a) { post('/api/go_charge', {agent: a}); }
+function override(a, action) {
+  const other = S.agents.map(x => x.id).find(x => x !== a) || '';
+  post('/api/override', {agents: [a], action, priority_agent: action === 'YIELD' ? other : '', reason: 'web_ui operatör'});
+}
+
+// ---------------------------------------------------------------- harita
+function loadMap() {
+  fetch('/api/map_meta').then(r => r.json()).then(m => {
+    if (!m.width) { setTimeout(loadMap, 2000); return; }
+    mapMeta = m; const img = new Image();
+    img.onload = () => { mapImg = img; drawMap(); }; img.src = '/api/map.png?' + Date.now();
+  }).catch(() => setTimeout(loadMap, 2000));
+}
+function drawMap() {
+  const c = $('map'), ctx = c.getContext('2d');
+  const W = c.clientWidth, H = Math.min(560, Math.max(360, W * 0.62));
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.height = H + 'px'; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0b0f17'; ctx.fillRect(0, 0, W, H);
+  if (!mapMeta) { ctx.fillStyle = '#5b6576'; ctx.font = '12px monospace';
+    ctx.fillText('/map bekleniyor…', 16, 24); return; }
+  const mw = mapMeta.width * mapMeta.resolution, mh = mapMeta.height * mapMeta.resolution;
+  const sc = Math.min(W / mw, H / mh), ox = (W - mw * sc) / 2, oy = (H - mh * sc) / 2;
+  const X = (x) => ox + (x - mapMeta.origin[0]) * sc, Y = (y) => oy + (mh - (y - mapMeta.origin[1])) * sc;
+  if (mapImg) { ctx.imageSmoothingEnabled = false; ctx.drawImage(mapImg, ox, oy, mw * sc, mh * sc); }
+  // ızgara (1 m)
+  ctx.strokeStyle = 'rgba(148,163,184,.06)'; ctx.lineWidth = 1;
+  for (let x = Math.ceil(mapMeta.origin[0]); x <= mapMeta.origin[0] + mw; x++) { ctx.beginPath(); ctx.moveTo(X(x), oy); ctx.lineTo(X(x), oy + mh * sc); ctx.stroke(); }
+  for (let y = Math.ceil(mapMeta.origin[1]); y <= mapMeta.origin[1] + mh; y++) { ctx.beginPath(); ctx.moveTo(ox, Y(y)); ctx.lineTo(ox + mw * sc, Y(y)); ctx.stroke(); }
+  // dar koridor: shelf_r3 (y=0) - shelf_r2 (y=3), x 3..7
+  ctx.fillStyle = 'rgba(56,189,248,.06)'; ctx.fillRect(X(3), Y(2.9), 4 * sc, 2.8 * sc);
+  ctx.fillStyle = '#5b6576'; ctx.font = '10px monospace'; ctx.fillText('KORİDOR · 2.8 m · y≈1.5', X(3.1), Y(2.65));
+  if (!S) return;
+  // istasyonlar
+  for (const [name, p] of Object.entries(S.stations)) {
+    if (name === 'Şarj İstasyonu') {            // sade ŞARJ işareti
+      ctx.strokeStyle = 'rgba(34,197,94,.7)'; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 7, 0, 6.3); ctx.stroke();
+      ctx.fillStyle = 'rgba(34,197,94,.85)'; ctx.font = '600 10px monospace'; ctx.fillText('⚡ ŞARJ', X(p[0]) + 10, Y(p[1]) + 4);
+      ctx.font = '10px monospace'; continue; }
+    ctx.strokeStyle = '#3b4a63'; ctx.strokeRect(X(p[0]) - 4, Y(p[1]) - 4, 8, 8);
+    ctx.fillStyle = '#5b6576'; ctx.fillText(name, X(p[0]) + 7, Y(p[1]) + 3); }
+  // DRPA sanal engeller
+  ctx.fillStyle = 'rgba(245,158,11,.55)';
+  for (const pts of Object.values(S.clouds || {})) for (const [x, y] of pts) ctx.fillRect(X(x) - 1, Y(y) - 1, 2, 2);
+  // olaylar (son 12)
+  const now = S.time;
+  for (const e of S.events.slice(0, 12)) {
+    const age = now - e.t; if (age > 60 || (!e.x && !e.y)) continue;
+    const a = Math.max(.15, 1 - age / 60);
+    ctx.strokeStyle = e.event === 'CONFLICT' ? `rgba(239,68,68,${a})` : e.event === 'TRAP' ? `rgba(245,158,11,${a})` : `rgba(148,163,184,${a * .6})`;
+    ctx.beginPath(); ctx.arc(X(e.x), Y(e.y), e.event === 'CONFLICT' ? 14 : 9, 0, 6.3); ctx.stroke(); }
+  // robotlar
+  for (const a of S.agents) {
+    if (a.x === undefined) continue;
+    const col = COLORS[a.id] || '#e5e7eb';
+    if (a.goal) { ctx.setLineDash([5, 4]); ctx.strokeStyle = col + '99'; ctx.beginPath();
+      ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(a.goal[0]), Y(a.goal[1])); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(X(a.goal[0]), Y(a.goal[1]), 6, 0, 6.3); ctx.stroke(); }
+    const c = Math.cos(a.theta), s = Math.sin(a.theta);
+    ctx.beginPath();
+    FOOT.forEach(([px, py], i) => { const wx = a.x + c * px - s * py, wy = a.y + s * px + c * py;
+      i ? ctx.lineTo(X(wx), Y(wy)) : ctx.moveTo(X(wx), Y(wy)); });
+    ctx.closePath(); ctx.fillStyle = col + '33'; ctx.fill();
+    const estop = a.state === 'ESTOP';
+    ctx.lineWidth = estop ? 3 : 1.5; ctx.strokeStyle = estop ? '#ef4444' : col; ctx.stroke(); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(X(a.x), Y(a.y)); ctx.lineTo(X(a.x + c * 0.9), Y(a.y + s * 0.9));
+    ctx.strokeStyle = col; ctx.stroke();
+    ctx.fillStyle = col; ctx.font = '600 11px monospace'; ctx.fillText(a.id, X(a.x) + 10, Y(a.y) - 10);
+  }
+}
+
+// ---------------------------------------------------------------- render
+function stateClass(a) {
+  if (a.state === 'ESTOP' || a.state === 'ERROR' || (a.battery !== undefined && a.battery <= 0.15)) return 'crit';
+  if (['yield', 'hold', 'dwell'].includes(a.mode) || a.state === 'IDLE') return a.state === 'IDLE' ? 'ok' : 'warn';
+  return a.age !== null && a.age > 3 ? 'warn' : 'ok';
+}
+function render() {
+  const s = S; $('simTime').textContent = 'sim t = ' + f(s.time, 1) + ' s';
+  const fe = s.fleet_estop.engaged, btn = $('estopBtn');
+  btn.classList.toggle('engaged', fe); btn.textContent = fe ? 'GLOBAL E-STOP AKTİF — SERBEST BIRAK' : 'GLOBAL E-STOP';
+  const srcs = new Set(); let latched = false;
+  for (const a of s.agents) { const rt = a.runtime; if (rt) { rt.estop_sources.forEach(x => srcs.add(`${a.id}:${x}`)); latched ||= rt.estop_latched; } }
+  if (fe) srcs.add('fleet');
+  const sc = $('srcChip'); sc.textContent = 'E-Stop kaynakları: ' + (srcs.size ? [...srcs].join(' · ') : 'yok');
+  sc.className = 'chip ' + (srcs.size ? 'crit' : (latched ? 'warn' : 'ok'));
+  $('latchBanner').style.display = latched ? 'block' : 'none';
+  const live = s.agents.filter(a => a.age !== null && a.age < 3).length;
+  const fc = $('fleetChip'); fc.className = 'chip ' + (live === s.agents.length ? 'ok' : live ? 'warn' : 'crit');
+  fc.lastChild.textContent = `Filo ${live}/${s.agents.length} canlı`;
+  fillStations();
+  // görevler
+  $('taskCount').textContent = s.tasks.length + ' kayıt';
+  $('taskBody').innerHTML = s.tasks.map(t => `<tr title="${esc(t.description)} ${esc(t.message)}"><td>${esc(t.id.replace('task_', ''))}</td>
+    <td class="s-${t.status}">${t.status}</td><td>${esc(t.agent) || '<span class=dim>—</span>'}</td><td class="num">${t.priority}</td></tr>`).join('')
+    || '<tr><td colspan=4 class=dim>görev yok</td></tr>';
+  // CBAA
+  $('weights').textContent = `c_ij = ${s.weights.w1}·e^(−${s.weights.alpha}·d) + ${s.weights.w2}·B_i`;
+  const rows = [];
+  for (const [aid, b] of Object.entries(s.bids)) for (const r of b.rows) {
+    const win = r.z === aid;
+    rows.push(`<tr><td style="color:${COLORS[aid] || 'inherit'}">${aid}</td><td class="num">${b.iteration}</td><td>${esc(r.task.replace('task_', ''))}</td>
+      <td class="num">${r.d < 0 ? '<span class=dim>—</span>' : f(r.d)}</td><td class="num">${f(r.dist_term, 3)}</td><td class="num">${f(r.batt_term, 3)}</td>
+      <td class="num" style="color:${win ? 'var(--ok)' : 'inherit'}">${f(r.c, 4)}</td><td class="num">${f(r.y, 4)}</td>
+      <td style="color:${r.z ? 'var(--ok)' : 'var(--warn)'}">${r.z || 'uzlaşı…'}</td></tr>`); }
+  $('bidBody').innerHTML = rows.join('') || '<tr><td colspan=9 class=dim>açık ihale yok (görevler atanınca liste boşalır)</td></tr>';
+  // kartlar
+  $('cards').innerHTML = s.agents.map(a => {
+    const rt = a.runtime || {}, be = a.bridge_estop || {}, cls = stateClass(a);
+    const b = a.battery ?? 0, bc = b <= 0.15 ? 'var(--crit)' : b < 0.35 ? 'var(--warn)' : 'var(--ok)';
+    return `<div class="card ${cls}"><div class="head"><span class="name" style="color:${COLORS[a.id] || 'inherit'}">${a.id}</span>
+      <span class="chip ${cls}"><span class="dot"></span>${a.state || '—'}${a.mode ? ' · ' + a.mode : ''}</span></div>
+      <div class="kv"><span>Batarya B_i</span><span>${f(b * 100, 1)} %<div class="bar"><div style="width:${b * 100}%;background:${bc}"></div></div></span>
+      <span>Konum</span><span>(${f(a.x)}, ${f(a.y)}) θ ${f((a.theta || 0) * 57.2958, 0)}°</span>
+      <span>Komut</span><span>vx ${f(rt.cmd_vx)} m/s · wz ${f(rt.cmd_wz)} rad/s</span>
+      <span>Görev</span><span>${esc(a.task_id) || '<span class=dim>—</span>'}</span>
+      <span>Hedef</span><span>${a.goal ? `(${f(a.goal[0])}, ${f(a.goal[1])})` : '<span class=dim>—</span>'}</span>
+      <span>E-Stop</span><span style="color:${be.engaged ? 'var(--crit)' : 'var(--ok)'}">${be.engaged ? 'KİLİTLİ ' + esc(be.reason) : 'serbest'}</span>
+      <span>Köprü</span><span>${rt.hardware_mode ? 'STM32' : 'sim'} · WD ${rt.watchdog ? 'aktif' : 'ok'} · MCU ${rt.mcu_ok === false ? 'YOK' : 'ok'}</span></div>
+      <div class="btns"><button class="crit" onclick="resetEstop('${a.id}')">Reset E-Stop</button>
+      <button class="warn" onclick="override('${a.id}','HOLD')">HOLD</button>
+      <button class="ok" onclick="override('${a.id}','RELEASE')">RELEASE</button>
+      <button onclick="override('${a.id}','YIELD')">YIELD</button>
+      <button onclick="override('${a.id}','REPLAN')">REPLAN</button>
+      <button class="ok" onclick="goCharge('${a.id}')" ${a.state === 'IDLE' ? '' : 'disabled title="Yalnızca IDLE robot (görev/E-Stop yokken)"'}>⚡ Şarj İstasyonuna Dön</button></div></div>`; }).join('');
+  // olaylar
+  $('eventFeed').innerHTML = s.events.map(e => `<div><span class="dim">${f(e.t, 1)}</span><span class="tag ${e.event}">${e.event}</span>
+    <span>${esc(e.agent)}${e.other ? ' ↔ ' + esc(e.other) : ''} ${e.action ? '<b>' + e.action + '</b>' : ''}</span>
+    <span class="muted">${esc(e.reason)}${e.distance ? ' · ' + f(e.distance) + ' m' : ''}</span></div>`).join('') || '<div class=dim>olay yok</div>';
+  $('rtBody').innerHTML = s.agents.map(a => { const r = a.runtime; if (!r) return `<tr><td>${a.id}</td><td colspan=6 class=dim>köprü verisi yok</td></tr>`;
+    return `<tr><td>${a.id}</td><td class="num">${f(r.active_time_s, 1)}</td><td class="num">${f(r.uptime_s, 0)}</td><td class="num">${r.estop_count}</td>
+      <td style="color:${r.estop_latched ? 'var(--crit)' : 'var(--ok)'}">${r.estop_latched ? (r.estop_sources.join(',') || 'kilitli') : '—'}</td>
+      <td>${r.watchdog ? '<span style="color:var(--warn)">0-hız</span>' : 'ok'}</td><td>${r.mcu_ok ? 'ok' : '<span style="color:var(--crit)">YOK</span>'}</td></tr>`; }).join('');
+  $('logFeed').innerHTML = s.log.map(l => `<div><span class="dim">${f(l.t, 1)}</span><span>${esc(l.text)}</span></div>`).join('') || '<div class=dim>—</div>';
+  $('svcBody').innerHTML = Object.entries(s.services).map(([k, v]) => `<tr><td>${k}</td><td style="color:${v ? 'var(--ok)' : 'var(--crit)'}">${v ? 'hazır' : 'yok'}</td></tr>`).join('');
+  drawMap();
+}
+async function poll() {
+  try {
+    const r = await fetch('/api/state'); S = await r.json(); lastOk = Date.now(); render();
+    if (!mapMeta && S.map) loadMap();
+  } catch (e) { /* bağlantı kopuk */ }
+  const lc = $('linkChip'), up = Date.now() - lastOk < 2500;
+  lc.className = 'chip ' + (up ? 'ok' : 'crit'); lc.lastChild.textContent = up ? 'ROS bağlantısı' : 'BAĞLANTI YOK';
+  setTimeout(poll, 500);
+}
+window.addEventListener('resize', drawMap);
+loadMap(); poll();
+</script>
+</body>
+</html>
