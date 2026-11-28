@@ -251,7 +251,7 @@ class BridgeSafetyTest(Node):
             return
         act = [r[0] for r in rows]
         self._check('motor_runtime: aktif sürüş süresi birikti ve azalmıyor',
-                    act[-1] > 5.0 and all(b >= a for a, b in zip(act, act[1:])),
+                    act[-1] - act[0] >= 1.0 and all(b >= a for a, b in zip(act, act[1:])),
                     f'ilk={act[0]:.1f} s son={act[-1]:.1f} s, uptime={rows[-1][1]:.0f} s')
         latched = [r for r in rows if r[3]]
         self._check('motor_runtime: E-Stop kilitleri kaydedildi',

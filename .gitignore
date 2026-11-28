@@ -29,3 +29,55 @@ log/
 /*.pdf
 /*.gv
 proje_agaci.txt
+
+# IDE, derleme ve kök dizin geçici görsel/rapor çıktıları
+.vscode/
+*.vc.db
+src/rob_one/typings/
+build/
+install/
+log/
+/*.svg
+/*.png
+/*.pdf
+/*.gv
+proje_agaci.txt
+
+# IDE, derleme ve kök dizin geçici görsel/rapor çıktıları
+.vscode/
+*.vc.db
+src/rob_one/typings/
+build/
+install/
+log/
+/*.svg
+/*.png
+/*.pdf
+/*.gv
+proje_agaci.txt
+
+# IDE, derleme ve kök dizin geçici görsel/rapor çıktıları
+.vscode/
+*.vc.db
+src/rob_one/typings/
+build/
+install/
+log/
+/*.svg
+/*.png
+/*.pdf
+/*.gv
+proje_agaci.txt
+
+# IDE, derleme ve kök dizin geçici görsel/rapor çıktıları
+.vscode/
+*.vc.db
+src/rob_one/typings/
+build/
+install/
+log/
+/*.svg
+/*.png
+/*.pdf
+/*.gv
+proje_agaci.txt
