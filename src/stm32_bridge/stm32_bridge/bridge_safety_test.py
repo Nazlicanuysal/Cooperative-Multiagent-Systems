@@ -9,7 +9,9 @@ stm32_bridge canlı güvenlik testi (Gazebo; launch_sim + fleet.launch çalış�
 2. Global E-Stop: /fleet/set_estop=true -> aynı kontroller, set_estop=false + reset.
 3. Watchdog: /amr_1/cmd_vel_mux'a doğrudan komut, sonra kesinti -> ~cmd_watchdog_timeout
    içinde sıfır. Ayrıca hız kırpma (wz=5 -> 1.9) ve NaN -> sıfır.
-4. SQLite motor_runtime: aktif süre artmış, kilit durumu kaydedilmiş.
+4. SQLite motor_runtime: yalnızca bu koşuda eklenen satırlar (önceki oturumlardan
+   bağımsız): aktif süre >= 1 s artmış ve azalmamış, estop_count >= 2 artmış,
+   local + fleet kilitleri kaydedilmiş.
 Çıkış kodu 0 = tüm kontroller geçti.
 """
 
@@ -69,6 +71,7 @@ class BridgeSafetyTest(Node):
         self.fleet_cli = self.create_client(SetBool, '/fleet/set_estop')
         self.nav = ActionClient(self, NavigateToPose, f'/{r}/navigate_to_pose')
         self.goal_handle = None
+        self.db_start = (0, 0, 0.0)
         self.results = []
 
     # ------------------------------------------------------------ yardımcı
@@ -164,8 +167,10 @@ class BridgeSafetyTest(Node):
                                              for _, vx, wz in self._out_since(t0)), 2.0)
         zs = [o for o in self._out_since(t0) if abs(o[1]) < ZERO and abs(o[2]) < ZERO]
         lat = (zs[0][0] - t0) if zs else math.inf
-        self._check(f'{label}: /{self.r}/cmd_vel sıfırlandı', first_zero and lat < 0.1,
-                    f'gecikme={lat * 1000:.0f} ms (sim)')
+        # Sıfır komut E-Stop callback'inde anında yayınlanır; ölçüm sim saatiyle yapılır ve
+        # Gazebo /clock ~10 Hz (100 ms adım) olduğundan tam bir adıma denk gelebilir.
+        self._check(f'{label}: /{self.r}/cmd_vel sıfırlandı', first_zero and lat <= 0.15,
+                    f'gecikme={lat * 1000:.0f} ms (sim saati, 100 ms çözünürlük)')
         stopped = self._until(lambda: self.speed < 0.02, 5.0)
         self._check(f'{label}: robot durdu (odom)', stopped, f'hız={self.speed:.3f}')
         t1 = self._t()
@@ -235,29 +240,57 @@ class BridgeSafetyTest(Node):
                     f'{len(after)} çıkış')
         self._until(lambda: self.speed < 0.02, 5.0)
 
+    def _db_baseline(self):
+        """
+        Record this robot's last motor_runtime row before the test starts.
+
+        Test yalnızca bu koşuda eklenen satırları değerlendirir (idempotent): önceki
+        simülasyon oturumlarının satırları active_time_s / estop_count'u 0'dan yeniden
+        başlattığı için karışırsa yanlış negatif verir.
+        Döndürür: (son id, estop_count, uptime_s); tablo/satır yoksa (0, 0, 0.0).
+        """
+        try:
+            con = sqlite3.connect(self.db_path)
+            row = con.execute(
+                'SELECT id, estop_count, uptime_s FROM motor_runtime WHERE agent_id = ? '
+                'ORDER BY id DESC LIMIT 1', (self.r,)).fetchone()
+            con.close()
+        except sqlite3.Error:
+            row = None                          # tablo henüz yok: Dispatcher oluşturacak
+        return (row[0], row[1] or 0, row[2] or 0.0) if row else (0, 0, 0.0)
+
     def _db(self):
         self._spin(7.0)                            # runtime_log_period (5 s)
+        start_id, start_count, start_uptime = self.db_start
         try:
             con = sqlite3.connect(self.db_path)
             rows = con.execute(
                 'SELECT active_time_s, uptime_s, estop_count, estop_latched, estop_sources '
-                'FROM motor_runtime WHERE agent_id = ? ORDER BY id', (self.r,)).fetchall()
+                'FROM motor_runtime WHERE agent_id = ? AND id > ? ORDER BY id',
+                (self.r, start_id)).fetchall()
             con.close()
         except sqlite3.Error as e:
             self._check('SQLite motor_runtime okunabildi', False, str(e))
             return
-        self._check('SQLite motor_runtime satırları', len(rows) >= 3, f'{len(rows)} satır')
+        self._check('SQLite motor_runtime satırları (bu koşu)', len(rows) >= 3,
+                    f'{len(rows)} yeni satır (id > {start_id})')
         if not rows:
             return
         act = [r[0] for r in rows]
-        self._check('motor_runtime: aktif sürüş süresi birikti ve azalmıyor',
+        self._check('motor_runtime: aktif sürüş süresi bu koşuda birikti ve azalmıyor',
                     act[-1] - act[0] >= 1.0 and all(b >= a for a, b in zip(act, act[1:])),
-                    f'ilk={act[0]:.1f} s son={act[-1]:.1f} s, uptime={rows[-1][1]:.0f} s')
+                    f'ilk={act[0]:.1f} s son={act[-1]:.1f} s (+{act[-1] - act[0]:.1f} s), '
+                    f'uptime={rows[-1][1]:.0f} s')
+        # Köprü başlangıç satırından beri yeniden başlamadıysa (uptime azalmadı) sayaç
+        # o satırın estop_count'undan devam eder; yeniden başladıysa 0'dan.
+        base = start_count if start_id and rows[0][1] >= start_uptime else 0
+        delta = rows[-1][2] - base
         latched = [r for r in rows if r[3]]
-        self._check('motor_runtime: E-Stop kilitleri kaydedildi',
-                    latched and rows[-1][2] >= 2,
-                    f'kilitli satır={len(latched)}, estop_count={rows[-1][2]}, '
-                    f'kaynaklar={sorted({r[4] for r in latched})}')
+        sources = {src for r in latched for src in r[4].split(',') if src}
+        self._check('motor_runtime: bu koşunun E-Stop kilitleri kaydedildi',
+                    delta >= 2 and latched and {'local', 'fleet'} <= sources,
+                    f'estop_count +{delta} ({base} -> {rows[-1][2]}), kilitli satır='
+                    f'{len(latched)}, kaynaklar={sorted(sources)}')
 
     def run(self):
         ok = self.nav.wait_for_server(timeout_sec=30.0) and \
@@ -265,6 +298,7 @@ class BridgeSafetyTest(Node):
         if not self._check('navigate_to_pose + reset_estop hazır', ok):
             return False
         self._until(lambda: self.get_clock().now().nanoseconds > 0, 10.0)
+        self.db_start = self._db_baseline()
         self._local(False)
         self._set_fleet(False)
         self._reset()
