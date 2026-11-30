@@ -20,6 +20,7 @@
   <depend>sensor_msgs_py</depend>
   <depend>nav_msgs</depend>
   <depend>map_msgs</depend>
+  <depend>ament_index_python</depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

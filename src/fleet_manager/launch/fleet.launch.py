@@ -10,6 +10,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -49,6 +50,14 @@ def generate_launch_description():
             'params_file', default_value=os.path.join(pkg, 'config', 'fleet_params.yaml')),
         DeclareLaunchArgument('db_path', default_value='~/.ros/amr_fleet.db',
                               description='SQLite dosyası (repo dışında tutun)'),
+        DeclareLaunchArgument('enable_web_ui', default_value='true',
+                              description='ISA-101 web paneli (fleet_web_ui)'),
+        DeclareLaunchArgument('web_ui_port', default_value='8080'),
         dispatcher,
         OpaqueFunction(function=_robot_nodes),
+        Node(package='fleet_manager', executable='fleet_web_ui', name='fleet_web_ui',
+             output='screen', condition=IfCondition(LaunchConfiguration('enable_web_ui')),
+             parameters=[params_file, {'use_sim_time': True,
+                                       'port': LaunchConfiguration('web_ui_port'),
+                                       'robots': LaunchConfiguration('robots')}]),
     ])
