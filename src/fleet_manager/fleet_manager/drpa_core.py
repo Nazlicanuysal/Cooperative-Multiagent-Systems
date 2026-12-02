@@ -19,7 +19,7 @@ yol verir; d_12 > clear_distance (histerezis) veya diğer ajan görevsiz kalınc
 çatışma biter.
 
 İtici potansiyel: komşu robotun gövde merkezine (base_footprint'ten
-body_center_offset ileri; footprint x in [-0.12, 0.68] olduğundan 0.28 m)
+body_center_offset ileri; prototip footprint'i x in [-0.07, 0.32] olduğundan 0.125 m)
 dolu bir nokta diski basılır. Yarıçap (komşu başına):
 
     R_rep = R_base + delta_R * I_trap * (1 - peer_yielding)
@@ -34,8 +34,15 @@ itici alan gibi davranır.
 from collections import deque
 import math
 
-# rob_one/config/nav2_params.yaml footprint'i (base_footprint çerçevesi)
-DEFAULT_FOOTPRINT = ((0.68, 0.33), (0.68, -0.33), (-0.12, -0.33), (-0.12, 0.33))
+# rob_one/config/nav2_params.yaml footprint'i (base_footprint çerçevesi): 4.67 kg
+# prototip, şasi [-0.05, 0.30] x [-0.14, 0.14] + 2 cm pay.
+DEFAULT_FOOTPRINT = ((0.32, 0.16), (0.32, -0.16), (-0.07, -0.16), (-0.07, 0.16))
+# Gövde merkezinin base_footprint'e göre x ofseti: (0.32 + -0.07) / 2
+BODY_CENTER_OFFSET = 0.125
+# Gövde yarı köşegeni: hypot(0.195, 0.16) ~ 0.252 m. Varsayılan disk yarıçapları
+# eski oranlarla ölçeklendi: R_base = yarı köşegen + 3 cm, delta_R ~ 0.55 x inflation.
+DEFAULT_BASE_RADIUS = 0.28
+DEFAULT_TRAP_RADIUS = 0.42
 NAVIGATING = 'navigating'
 
 
@@ -48,12 +55,13 @@ def transform_polygon(polygon, x, y, theta):
 def footprint_polygon(x, y, theta, footprint=DEFAULT_FOOTPRINT, margin=0.0):
     """Return the world-frame footprint polygon, optionally grown by margin."""
     if margin:
-        footprint = [(px + math.copysign(margin, px - 0.28), py + math.copysign(margin, py))
+        footprint = [(px + math.copysign(margin, px - BODY_CENTER_OFFSET),
+                      py + math.copysign(margin, py))
                      for px, py in footprint]
     return transform_polygon(footprint, x, y, theta)
 
 
-def body_center(x, y, theta, offset=0.28):
+def body_center(x, y, theta, offset=BODY_CENTER_OFFSET):
     return x + offset * math.cos(theta), y + offset * math.sin(theta)
 
 
@@ -234,11 +242,11 @@ class ConflictTracker:
 class VirtualObstacleField:
     """Komşu diskleri ve süreli tuzak engellerini nokta bulutuna çevirir."""
 
-    def __init__(self, base_radius=0.55, trap_radius=0.85, ttl=12.0, spacing=0.05,
-                 body_offset=0.28, own_margin=0.15, footprint=DEFAULT_FOOTPRINT,
-                 pose_margin=0.0):
+    def __init__(self, base_radius=DEFAULT_BASE_RADIUS, trap_radius=DEFAULT_TRAP_RADIUS,
+                 ttl=12.0, spacing=0.05, body_offset=BODY_CENTER_OFFSET, own_margin=0.15,
+                 footprint=DEFAULT_FOOTPRINT, pose_margin=0.0):
         # pose_margin: komşu konumu AMCL tahminidir; gövde köşeleri (yarı köşegen
-        # 0.52 m) diskin dışına taşmasın diye yarıçaplara eklenen belirsizlik payı.
+        # ~0.25 m) diskin dışına taşmasın diye yarıçaplara eklenen belirsizlik payı.
         self.base_radius = base_radius + pose_margin
         self.trap_radius = trap_radius + pose_margin
         self.ttl = ttl
@@ -330,7 +338,7 @@ def footprint_is_free(cost_at, pose, max_cost=200, margin=0.1, step=0.05,
 
 
 def choose_yield_pose(own_pose, other_pose, cost_at, min_other_distance=1.2,
-                      body_offset=0.28, **kwargs):
+                      body_offset=BODY_CENTER_OFFSET, **kwargs):
     """
     Pick the first pull-aside pose that is free and far enough from the winner.
 

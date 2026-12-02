@@ -307,33 +307,56 @@ class DrpaE2ETest(Node):
                     out.append((float(m.group(1)), float(m.group(2))))
         return out
 
-    def _final_ghost_cells(self):
+    def _final_ghost_cells(self, min_lethal=5):
         """
-        Count lethal cells outside the static map and amr_2's current disk.
+        Find connected lethal-cell clusters outside the static map and amr_2's disk.
 
         Nav2'nin kendi global costmap'i (/amr_1/global_costmap/get_costmap, ham
-        değerler: 253 inscribed, 254 lethal) kullanılır. Döndürür: (sayı, kümeler).
+        değerler: 253 inscribed, 254 lethal) kullanılır. Statik harita ve güncel amr_2
+        diski dışındaki lethal (254) hücreler 8-komşulukla bağlı bileşenlere ayrılır.
+        Bir DRPA disk kalıntısı çok sayıda lethal hücreden oluşur; tekil lidar noktası
+        (ör. diğer robotun LiDAR başlığı) 1 lethal hücre + inscribed halkadır.
+        Döndürür: (hayalet kümeler [>= min_lethal], izole kümeler [< min_lethal]);
+        her küme (lethal hücre sayısı, merkez x, merkez y). Hata: (None, None).
         """
         cli = self.create_client(GetCostmap, '/amr_1/global_costmap/get_costmap')
         p2 = self._pose('amr_2')
         if not cli.wait_for_service(timeout_sec=5.0) or p2 is None:
-            return None, {}
+            return None, None
         res = self._wait_future(cli.call_async(GetCostmap.Request()))
         if res is None:
-            return None, {}
+            return None, None
         c2 = body_center(*p2)
         md = res.map.metadata
-        clusters = {}
+        w, r0 = md.size_x, md.resolution
+        ox, oy = md.origin.position.x, md.origin.position.y
+        cells = set()
         for i, v in enumerate(res.map.data):
-            if v < 253 or v == 255:
+            if v != 254:
                 continue
-            x = md.origin.position.x + (i % md.size_x + 0.5) * md.resolution
-            y = md.origin.position.y + (i // md.size_x + 0.5) * md.resolution
+            x = ox + (i % w + 0.5) * r0
+            y = oy + (i // w + 0.5) * r0
             if math.hypot(x - c2[0], y - c2[1]) < 1.3 or self._near_static(x, y):
                 continue
-            k = (round(x), round(y))
-            clusters[k] = clusters.get(k, 0) + 1
-        return sum(clusters.values()), clusters
+            cells.add((i % w, i // w))
+        ghosts, isolated = [], []
+        while cells:
+            stack = [cells.pop()]
+            comp = []
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nb = (cx + dx, cy + dy)
+                        if nb in cells:
+                            cells.remove(nb)
+                            stack.append(nb)
+            mx = ox + (sum(c[0] for c in comp) / len(comp) + 0.5) * r0
+            my = oy + (sum(c[1] for c in comp) / len(comp) + 0.5) * r0
+            entry = (len(comp), round(mx, 2), round(my, 2))
+            (ghosts if len(comp) >= min_lethal else isolated).append(entry)
+        return ghosts, isolated
 
     def _near_static(self, x, y, r=0.5):
         """
@@ -549,10 +572,16 @@ class DrpaE2ETest(Node):
             self._check(f'amr_1 {name}_costmap: amr_2 çevresi sanal engelle işaretli',
                         best >= 0.9, f'en iyi oran={best:.2f}, örnek={len(vals)}')
         self._spin_until(lambda: False, 8.0)      # komşu uzaklaştıktan sonra son durum
-        ghost_cells, clusters = self._final_ghost_cells()
-        self._check('amr_1 global_costmap son durum (get_costmap): statik dışı hayalet '
-                    'hücre yok', ghost_cells == 0,
-                    f'hücre={ghost_cells} kümeler={sorted(clusters.items())[:6]}')
+        ghosts, isolated = self._final_ghost_cells()
+        if isolated:
+            self.get_logger().info(
+                f'amr_1 global_costmap: {len(isolated)} izole statik-dışı lethal küme '
+                f'(< 5 hücre; tekil lidar noktası, DRPA diski değil): '
+                f'(lethal, x, y) = {isolated[:6]}')
+        self._check('amr_1 global_costmap son durum (get_costmap): DRPA disk kalıntısı yok '
+                    '(>= 5 lethal hücrelik bağlı küme)', ghosts == [],
+                    f'kalıntı kümeler={ghosts[:6] if ghosts is not None else "okunamadı"}, '
+                    f'izole={len(isolated) if isolated is not None else "?"}')
         for name, vals in self.ghost.items():
             worst = max(vals) if vals else 0.0
             self._check(f'amr_1 {name}_costmap: amr_2 arkasında hayalet iz yok',

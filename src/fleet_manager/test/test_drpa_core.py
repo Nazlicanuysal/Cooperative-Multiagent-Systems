@@ -2,8 +2,8 @@
 
 import math
 
-from fleet_manager.drpa_core import (body_center, choose_yield_pose, ClearingTracker,
-                                     ConflictTracker,
+from fleet_manager.drpa_core import (BODY_CENTER_OFFSET, body_center, choose_yield_pose,
+                                     ClearingTracker, ConflictTracker,
                                      convex_polygons_intersect, footprint_is_free,
                                      disk_points, footprint_polygon, has_right_of_way,
                                      yield_candidates,
@@ -130,21 +130,24 @@ def test_invalid_hysteresis_rejected():
 # ================================================================= geometri
 def test_footprint_and_body_center():
     poly = footprint_polygon(0.0, 0.0, 0.0)
-    assert (0.68, 0.33) in poly and (-0.12, -0.33) in poly
+    assert (0.32, 0.16) in poly and (-0.07, -0.16) in poly
     cx, cy = body_center(1.0, 2.0, math.pi / 2)
-    assert (cx, cy) == pytest.approx((1.0, 2.28))
+    assert (cx, cy) == pytest.approx((1.0, 2.125))
     rot = footprint_polygon(0.0, 0.0, math.pi)
-    assert min(p[0] for p in rot) == pytest.approx(-0.68)
+    assert min(p[0] for p in rot) == pytest.approx(-0.32)
+    grown = footprint_polygon(0.0, 0.0, 0.0, margin=0.1)
+    flat = [v for pt in sorted(grown) for v in pt]   # pytest 6 approx: düz liste
+    assert flat == pytest.approx([-0.17, -0.26, -0.17, 0.26, 0.42, -0.26, 0.42, 0.26])
 
 
 def test_point_in_polygon_and_intersection():
     poly = footprint_polygon(0.0, 0.0, 0.0)
     assert point_in_polygon(0.3, 0.0, poly)
-    assert not point_in_polygon(0.8, 0.0, poly)
-    # Kafa kafaya: merkezler 1.0 m (ön uçlar 0.68 + 0.68 > 1.0) -> çakışır
-    assert convex_polygons_intersect(poly, footprint_polygon(1.0, 0.0, math.pi))
-    assert not convex_polygons_intersect(poly, footprint_polygon(1.5, 0.0, math.pi))
-    assert not convex_polygons_intersect(poly, footprint_polygon(0.3, 0.8, 0.0))
+    assert not point_in_polygon(0.4, 0.0, poly)
+    # Kafa kafaya: merkezler 0.6 m (ön uçlar 0.32 + 0.32 > 0.6) -> çakışır
+    assert convex_polygons_intersect(poly, footprint_polygon(0.6, 0.0, math.pi))
+    assert not convex_polygons_intersect(poly, footprint_polygon(0.7, 0.0, math.pi))
+    assert not convex_polygons_intersect(poly, footprint_polygon(0.0, 0.4, 0.0))
 
 
 def test_disk_points_cover_radius():
@@ -176,6 +179,14 @@ def test_yielding_peer_disk_not_expanded_when_trapped():
     r1 = max(math.hypot(x - c1[0], y - c1[1]) for x, y in pts if x > 1.5)
     r2 = max(math.hypot(x - c2[0], y - c2[1]) for x, y in pts if y > 1.5)
     assert r1 == pytest.approx(0.55) and r2 == pytest.approx(0.85)
+
+
+def test_prototype_default_radii_cover_body():
+    f = VirtualObstacleField()
+    half_diag = math.hypot(0.32 - BODY_CENTER_OFFSET, 0.16)
+    assert half_diag == pytest.approx(0.2522, abs=1e-4)
+    assert f.base_radius > half_diag and f.trap_radius > f.base_radius
+    assert (f.base_radius, f.trap_radius) == pytest.approx((0.28, 0.42))
 
 
 def test_pose_margin_is_added_to_both_radii():
@@ -217,7 +228,7 @@ def test_yield_candidates_right_first_and_geometry():
 
 def test_footprint_is_free_detects_walls():
     assert footprint_is_free(_corridor_cost, (5.0, 1.5, 0.0))
-    assert not footprint_is_free(_corridor_cost, (5.0, 2.7, 0.0))   # üst kenar 3.03+
+    assert not footprint_is_free(_corridor_cost, (5.0, 2.7, 0.0))   # üst kenar 2.96 (+pay)
     assert not footprint_is_free(lambda x, y: None, (0.0, 0.0, 0.0))  # harita dışı
 
 

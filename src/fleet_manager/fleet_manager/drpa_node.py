@@ -40,7 +40,9 @@ from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from fleet_manager.drpa_core import (body_center, ClearingTracker, ConflictTracker,
+from fleet_manager.drpa_core import (BODY_CENTER_OFFSET, body_center, ClearingTracker,
+                                     ConflictTracker, DEFAULT_BASE_RADIUS,
+                                     DEFAULT_TRAP_RADIUS,
                                      ProgressMonitor, VirtualObstacleField)
 from fleet_manager.fleet_common import (ACTION_NAMES, QOS_LATCHED, QOS_RELIABLE,
                                         SRV_DEADLOCK_COMMAND, TOPIC_AGENT_CARDS,
@@ -74,7 +76,7 @@ class DrpaNode(Node):
         self.idle_yield_cooldown = float(p('idle_yield_cooldown_sec', 30.0).value)
         self.idle_block_since = {}      # komşu -> boştayken yakınımda olduğu ilk an
         self.idle_yield_until = -math.inf
-        body_offset = float(p('body_center_offset', 0.28).value)
+        body_offset = float(p('body_center_offset', BODY_CENTER_OFFSET).value)
         self.body_offset = body_offset
         self.monitor = ProgressMonitor(
             window_sec=float(p('window_sec', 6.0).value),
@@ -87,8 +89,8 @@ class DrpaNode(Node):
                                          float(p('clear_distance', 2.2).value))
         self.ttl = float(p('virtual_obstacle_ttl', 12.0).value)
         self.field = VirtualObstacleField(
-            base_radius=float(p('base_repulsive_radius', 0.55).value),
-            trap_radius=float(p('trap_repulsive_radius', 0.85).value),
+            base_radius=float(p('base_repulsive_radius', DEFAULT_BASE_RADIUS).value),
+            trap_radius=float(p('trap_repulsive_radius', DEFAULT_TRAP_RADIUS).value),
             ttl=self.ttl,
             spacing=float(p('point_spacing', 0.05).value),
             body_offset=body_offset,

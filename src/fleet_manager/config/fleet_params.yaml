@@ -66,7 +66,7 @@
     rearm_sec: 6.0                     # [s] tetikten sonra sessiz süre
     goal_exempt_radius: 0.5            # [m] hedefe bu kadar yakınken (son hizalama) tetik yok
     # Çatışma / öncelik (gövde merkezleri arası; footprint x in [-0.12, 0.68])
-    body_center_offset: 0.28           # [m] base_footprint -> gövde merkezi
+    body_center_offset: 0.125          # [m] base_footprint -> gövde merkezi ((0.32 - 0.07) / 2)
     conflict_distance: 1.8             # [m] d_12 altı -> öncelik kararı
     clear_distance: 2.2                # [m] d_12 üstü -> otomatik RELEASE
     auto_yield: True
@@ -74,8 +74,9 @@
     idle_yield_sec: 5.0                # [s] boştaki robot, görevli komşu bu kadar yakın kalırsa çekilir
     idle_yield_cooldown_sec: 30.0      # [s] boştaki robotun tekrar çekilmesi için bekleme
     # İtici potansiyel / sanal engel
-    base_repulsive_radius: 0.55        # [m] normal seyir
-    trap_repulsive_radius: 0.85        # [m] I_trap = 1 iken
+    # Prototip gövdesi: yarı köşegen ~0.252 m, inflation 0.25 m
+    base_repulsive_radius: 0.28        # [m] normal seyir (yarı köşegen + 3 cm)
+    trap_repulsive_radius: 0.42        # [m] I_trap = 1 iken (delta_R ~ 0.55 x inflation)
     pose_uncertainty_margin: 0.2       # [m] iki yarıçapa da eklenir: komşu pozu AMCL tahmini
                                        # (~0.2-0.3 m hata); gövde yarı köşegeni 0.52 m olduğundan
                                        # 0.55 m disk tek başına köşeleri kapsamayabilir

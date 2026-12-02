@@ -14,7 +14,7 @@ amcl:
     map_topic: "/map"
     scan_topic: scan                    # göreli -> /amr_X/scan
     transform_tolerance: 0.5
-    laser_min_range: 0.3
+    laser_min_range: 0.15                # RPLIDAR A1M8 minimum menzili
     laser_max_range: 12.0
     max_beams: 60
     max_particles: 2000
@@ -107,8 +107,8 @@ controller_server:
       vx_max: 0.5
       vx_min: -0.05
       wz_max: 1.9
-      ax_max: 3.0
-      ax_min: -3.0
+      ax_max: 0.5                       # velocity_smoother max_accel ile aynı
+      ax_min: -0.6                      # velocity_smoother max_decel ile aynı
       ay_max: 0.0
       az_max: 3.5
       iteration_count: 1
@@ -217,9 +217,9 @@ local_costmap:
           marking: True
           data_type: "LaserScan"
           raytrace_max_range: 3.0
-          raytrace_min_range: 0.0
+          raytrace_min_range: 0.15
           obstacle_max_range: 2.5
-          obstacle_min_range: 0.0
+          obstacle_min_range: 0.15
           # Dönüşsüz (inf) ışınlar range_max'a taşınır: obstacle_max_range dışında kaldığı
           # için işaretlemez, yalnızca temizler -> diğer robotun lidar başlığı (tek görünen
           # parçası) arkasında hayalet iz bırakmaz.
@@ -264,7 +264,7 @@ local_costmap:
           inf_is_valid: True            # dönüşsüz ışınlar da raytrace_max_range'e kadar temizler
           observation_persistence: 0.0
           raytrace_max_range: 4.5       # 6x6 m pencerenin köşelerine kadar
-          raytrace_min_range: 0.0
+          raytrace_min_range: 0.15
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
@@ -297,10 +297,12 @@ global_costmap:
           marking: True
           data_type: "LaserScan"
           raytrace_max_range: 12.0
-          raytrace_min_range: 0.3
-          obstacle_max_range: 10.0
-          obstacle_min_range: 0.3
-          inf_is_valid: True            # inf -> 12 m: işaretlemez (>10 m), yalnızca temizler
+          raytrace_min_range: 0.15
+          # 2.5 m: uzaktaki diğer robotun LiDAR başlığı (tek görünen parçası) global haritaya
+          # kazınıp raf arkasında silinemez iz bırakmasın; duvar/raflar statik katmanda.
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.15
+          inf_is_valid: True            # inf -> 12 m: işaretlemez (>2.5 m), yalnızca temizler
         virtual_obstacles:               # DRPA itici sanal engelleri (fleet_manager/drpa)
           topic: virtual_obstacles        # launch'ta /amr_X/virtual_obstacles olarak yeniden yazılır
           data_type: "PointCloud2"        # frame_id "map", noktalar z = 0.2 m
