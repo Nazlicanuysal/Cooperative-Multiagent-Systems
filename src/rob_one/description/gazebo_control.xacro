@@ -16,9 +16,10 @@
         <wheel_separation>${2*wheel_offset_y}</wheel_separation>
         <wheel_diameter>${2*wheel_radius}</wheel_diameter>
 
-        <!-- ~72 kg robot için: varsayılan 5 N·m tork sınırda kalır -->
-        <max_wheel_torque>20</max_wheel_torque>
-        <max_wheel_acceleration>1.0</max_wheel_acceleration>
+        <!-- Prototip (~4.67 kg): JGB37-520 nominal sürekli tork 0.30 N·m;
+             tekerlek ivmesi velocity_smoother max_accel (0.5 m/s^2) ile uyumlu -->
+        <max_wheel_torque>0.30</max_wheel_torque>
+        <max_wheel_acceleration>0.5</max_wheel_acceleration>
 
         <odometry_frame>$(arg prefix)odom</odometry_frame>
         <robot_base_frame>$(arg prefix)base_footprint</robot_base_frame>

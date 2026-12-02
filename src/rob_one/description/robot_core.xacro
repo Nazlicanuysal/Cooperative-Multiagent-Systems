@@ -10,20 +10,29 @@
     <material name="black"><color rgba="0 0 0 1"/></material>
     <material name="red"><color rgba="0.8 0.1 0.1 1.0"/></material>
 
-    <!-- AMR BOYUT DEĞİŞKENLERİ -->
-    <xacro:property name="chassis_length" value="0.75"/>
-    <xacro:property name="chassis_width" value="0.55"/>
-    <xacro:property name="chassis_height" value="0.32"/>
-    <xacro:property name="chassis_mass" value="65.0"/>
+    <!-- PROTOTİP ÖLÇEĞİ (~4.67 kg: 3.80 şasi + 2x0.25 teker + 0.20 sarhoş + 0.17 RPLIDAR A1M8)
+         Eksen takımı: base_link = tahrik tekerleği aks merkezi (x = 0, z = 0),
+         zemin z = -wheel_radius. Nav2 footprint [-0.07, 0.32] x [-0.16, 0.16]
+         = şasi [-0.05, 0.30] x [-0.14, 0.14] + 2 cm pay. -->
+    <xacro:property name="chassis_length" value="0.35"/>
+    <xacro:property name="chassis_width" value="0.28"/>
+    <xacro:property name="chassis_height" value="0.14"/>
+    <xacro:property name="chassis_mass" value="$(arg chassis_mass)"/>
+    <!-- chassis çerçevesi = şasinin arka-alt kenarı (base_link'e göre) -->
+    <xacro:property name="chassis_offset_x" value="-0.05"/>   <!-- x: [-0.05, +0.30] -->
+    <xacro:property name="chassis_offset_z" value="-0.015"/>  <!-- z: [-0.015, +0.125], yerden 2 cm -->
 
-    <xacro:property name="wheel_radius" value="0.10"/>
-    <xacro:property name="wheel_thickness" value="0.05"/>
-    <xacro:property name="wheel_mass" value="2.5"/>
-    <xacro:property name="wheel_offset_y" value="0.30"/> <!-- Şasi genişliğinin yarısı + Teker kalınlığı -->
+    <!-- JGB37-520 (200 RPM, 50:1) tahrik tekerlekleri: D = 70 mm -->
+    <xacro:property name="wheel_radius" value="0.035"/>
+    <xacro:property name="wheel_thickness" value="0.026"/>
+    <xacro:property name="wheel_mass" value="0.25"/>
+    <xacro:property name="wheel_offset_y" value="$(arg wheel_offset_y)"/> <!-- L = 0.25 m -->
 
-    <xacro:property name="caster_wheel_radius" value="0.05"/>
-    <xacro:property name="caster_wheel_mass" value="1.0"/>
-    <xacro:property name="caster_offset_x" value="0.65"/> <!-- Şasinin ön kısmına doğru -->
+    <!-- Sarhoş teker: base_link'e göre konum; zemine tam basar (z = -0.035 + 0.020) -->
+    <xacro:property name="caster_wheel_radius" value="0.020"/>
+    <xacro:property name="caster_wheel_mass" value="0.20"/>
+    <xacro:property name="caster_offset_x" value="0.26"/>
+    <xacro:property name="caster_offset_z" value="-0.015"/>
 
     <!-- BASE FOOTPRINT (KÖK ÇERÇEVE: z = 0) -->
     <link name="$(arg prefix)base_footprint"></link>
@@ -41,7 +50,7 @@
     <joint name="$(arg prefix)chassis_joint" type="fixed">
         <parent link="$(arg prefix)base_link"/>
         <child link="$(arg prefix)chassis"/>
-        <origin xyz="-0.1 0 0"/>
+        <origin xyz="${chassis_offset_x} 0 ${chassis_offset_z}"/>
     </joint>
 
     <link name="$(arg prefix)chassis">
@@ -117,7 +126,8 @@
     <joint name="$(arg prefix)caster_wheel_joint" type="fixed">
         <parent link="$(arg prefix)chassis"/>
         <child link="$(arg prefix)caster_wheel"/>
-        <origin xyz="${caster_offset_x} 0 ${-(wheel_radius - caster_wheel_radius)}"/>
+        <!-- ebeveyn chassis: base_link hedefinden chassis ofseti çıkarılır -->
+        <origin xyz="${caster_offset_x - chassis_offset_x} 0 ${caster_offset_z - chassis_offset_z}"/>
     </joint>
 
     <link name="$(arg prefix)caster_wheel">

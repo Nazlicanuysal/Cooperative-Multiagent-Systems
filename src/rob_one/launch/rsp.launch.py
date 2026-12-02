@@ -10,13 +10,16 @@ def generate_launch_description():
     # Değişken tanımları
     use_sim_time = LaunchConfiguration('use_sim_time')
     prefix = LaunchConfiguration('prefix')
+    chassis_mass = LaunchConfiguration('chassis_mass')
+    wheel_offset_y = LaunchConfiguration('wheel_offset_y')
 
     pkg_path = os.path.join(get_package_share_directory('rob_one'))
     xacro_file = os.path.join(pkg_path, 'description', 'robot.urdf.xacro')
 
     # Xacro komutuna 'prefix' argümanını ekliyoruz
     robot_description = ParameterValue(
-        Command(['xacro ', xacro_file, ' prefix:=', prefix]), 
+        Command(['xacro ', xacro_file, ' prefix:=', prefix,
+                 ' chassis_mass:=', chassis_mass, ' wheel_offset_y:=', wheel_offset_y]),
         value_type=str
     )
     
@@ -39,5 +42,13 @@ def generate_launch_description():
             'prefix',
             default_value='',
             description='TF prefix for multi-agent (e.g. amr_1/)'),
+        DeclareLaunchArgument(
+            'chassis_mass',
+            default_value='3.80',
+            description='Şasi kütlesi [kg] (prototipler arası fark)'),
+        DeclareLaunchArgument(
+            'wheel_offset_y',
+            default_value='0.125',
+            description='Tekerlek y ofseti [m]; iz genişliği = 2 x wheel_offset_y'),
         node_robot_state_publisher
     ])

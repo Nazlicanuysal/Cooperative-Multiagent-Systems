@@ -20,6 +20,9 @@ NAV2_LAUNCH = 'nav2_bringup_multi.launch.py'
 # Filo tanımı: isim + Gazebo spawn pozu. AMCL initial_pose BURADAN türetilir,
 # böylece spawn pozu ile AMCL başlangıç pozu asla birbirinden kopamaz.
 # ---------------------------------------------------------------------------
+# İsteğe bağlı 'chassis_mass' [kg] ve 'wheel_offset_y' [m]: iki fiziksel prototip
+# arasındaki farklar xacro'ya geçirilir (varsayılan: PROTOTYPE_DEFAULTS).
+PROTOTYPE_DEFAULTS = {'chassis_mass': 3.80, 'wheel_offset_y': 0.125}
 ROBOTS = [
     {'name': 'amr_1', 'x': 0.0, 'y': 1.0, 'z': 0.15, 'yaw': 0.0},
     {'name': 'amr_2', 'x': 0.0, 'y': -1.0, 'z': 0.15, 'yaw': 0.0},
@@ -182,7 +185,13 @@ def generate_launch_description():
             PushRosNamespace(ns),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(pkg_share, 'launch', 'rsp.launch.py')),
-                launch_arguments={'use_sim_time': 'true', 'prefix': ns + '/'}.items()),
+                launch_arguments={
+                    'use_sim_time': 'true', 'prefix': ns + '/',
+                    'chassis_mass': str(robot.get('chassis_mass',
+                                                  PROTOTYPE_DEFAULTS['chassis_mass'])),
+                    'wheel_offset_y': str(robot.get('wheel_offset_y',
+                                                    PROTOTYPE_DEFAULTS['wheel_offset_y'])),
+                }.items()),
             Node(
                 package='twist_mux', executable='twist_mux', name='twist_mux',
                 output='screen',

@@ -4,6 +4,10 @@
     <!-- Evrensel İsim Uzayı (Namespace) Ön Eki -->
     <xacro:arg name="prefix" default="" />
 
+    <!-- Prototipler arası fiziksel farklar (launch_sim ROBOTS listesinden geçirilebilir) -->
+    <xacro:arg name="chassis_mass" default="3.80" />    <!-- [kg] şasi + elektronik + batarya -->
+    <xacro:arg name="wheel_offset_y" default="0.125" /> <!-- [m] iz genişliği L = 2 x 0.125 -->
+
     <!-- 1. TEMEL MEKANİK BİLEŞENLER -->
     <xacro:include filename="robot_core.xacro" />
     

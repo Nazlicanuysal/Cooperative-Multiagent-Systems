@@ -20,7 +20,7 @@
     map_frame: "map"
     publish_rate: 2.0                  # [Hz]
     initial_battery: 1.0               # B_i(0), [0, 1]
-    drain_per_meter: 0.01              # sanal batarya tüketimi / m
+    drain_per_meter: 0.0005            # sanal batarya tüketimi / m (prototip: 4S 5000 mAh, ~4.7 kg)
     drain_per_second: 0.0002           # sanal batarya tüketimi / s
     pose_timeout: 2.0                  # [s] TF ve amcl_pose yoksa ERROR
 
